@@ -56,4 +56,24 @@ src/sensors/         鏡頭（MediaPipe）、麥克風、手機方向
 src/services/        戰績、戰報、GitHub 輪詢
 api/                 Vercel 函式：heist-report（OpenRouter）、github-commits
 scripts/             e2e、密鑰掃描
+vscode-extension/    VS Code 擴充套件（見下一節）
 ```
+
+## VS Code 擴充套件
+
+不開網頁也能玩：`vscode-extension/` 是專注小偷的 VS Code 版。小偷住在側邊欄，在 VS Code 裡寫程式就算專心；離開 VS Code 太久、或在編輯器前發呆太久，警衛就會起疑。遊戲規則和畫面直接沿用網頁版的 `engine.js`、`render.js`。
+
+- 這場在本機做的 git commit 會在背景換成鑰匙（用 VS Code 內建的 Git，不用 token）
+- 最下面的狀態列隨時顯示進度與懷疑度，側邊欄收起來也會繼續算
+- 可以自訂專注（1～180 分鐘）和休息（1～60 分鐘）時間，開完金庫可以進安全屋休息
+- 有「示範」模式，Demo 時用按鈕假裝分心
+
+安裝：
+
+```bash
+node vscode-extension/build.mjs --vsix   # 不用裝任何套件，會產生 vscode-extension/focus-thief-<版本>.vsix
+```
+
+在 VS Code「擴充功能」面板右上角「⋯」→「從 VSIX 安裝…」選那個檔案，左邊活動列就會多一個面具圖示。
+
+開發：用 VS Code 打開 `vscode-extension/` 資料夾按 F5。詳細說明見 [vscode-extension/README.md](vscode-extension/README.md)。
