@@ -135,6 +135,7 @@ export default async function handler(req, res) {
       model: process.env.OPENROUTER_IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
       modalities: ['image', 'text'],
       image_config: { aspect_ratio: '9:16' },
+      max_tokens: 8000, // 不設的話 OpenRouter 會照模型最大輸出預估花費，餘額不多時直接回 402
       messages: [{ role: 'user', content }],
     }, 90000);
     const image = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;

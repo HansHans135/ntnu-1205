@@ -87,6 +87,7 @@ export default async function handler(req, res) {
       model: process.env.OPENROUTER_IMAGE_MODEL || DEFAULT_IMAGE_MODEL,
       modalities: ['image', 'text'],
       image_config: { aspect_ratio: '1:1' },
+      max_tokens: 8000, // 不設的話 OpenRouter 會照模型最大輸出預估花費，餘額不多時直接回 402
       messages: [{ role: 'user', content: [{ type: 'text', text: relicPrompt(style) }, { type: 'image_url', image_url: { url: image } }] }],
     }, 90000);
     const out = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
