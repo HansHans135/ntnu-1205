@@ -7,6 +7,7 @@ import { createPhoneSensor } from './sensors/phone.js';
 import { loadStats, recordSession, currentStreak } from './services/storage.js';
 import { reportPayload, fetchReport } from './services/report.js';
 import { startCommitWatcher } from './services/github.js';
+import { fetchWanted } from './services/wanted.js';
 import QRCode from 'qrcode';
 
 const $ = sel => document.querySelector(sel);
@@ -28,6 +29,8 @@ let lastLogic = 0;
 let result = null;
 let typing = 0;
 let subtitleTimer = 0;
+let snaps = null;   // 鏡頭模式的隨機截圖（專注／抬頭），感測器關掉後還要用
+let poster = null;  // 通緝令／逮捕通知單：{ kind, status, result }
 
 const canvas = $('#scene');
 const renderer = createRenderer(canvas);
@@ -36,7 +39,7 @@ addEventListener('resize', () => renderer.resize());
 renderer.onLightning(() => sfx.thunder());
 
 function loadPrefs() {
-  const def = { mode: isTouch ? 'phone' : 'camera', minutes: 25, repo: '', mic: true, muted: false };
+  const def = { mode: isTouch ? 'phone' : 'camera', minutes: 25, repo: '', mic: true, wanted: true, muted: false };
   try { return { ...def, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return def; }
 }
 function savePrefs() {
@@ -64,6 +67,8 @@ function syncBriefing() {
   $('#repo').value = prefs.repo;
   $('#use-mic').checked = prefs.mic;
   $('#mic-toggle').hidden = prefs.mode !== 'camera';
+  $('#use-wanted').checked = prefs.wanted;
+  $('#wanted-toggle').hidden = prefs.mode !== 'camera';
 }
 $$('.mode').forEach(b => b.addEventListener('click', () => {
   prefs.mode = b.dataset.mode;
@@ -75,6 +80,7 @@ $$('.durations button').forEach(b => b.addEventListener('click', () => {
 }));
 $('#repo').addEventListener('change', e => { prefs.repo = e.target.value.trim(); savePrefs(); });
 $('#use-mic').addEventListener('change', e => { prefs.mic = e.target.checked; savePrefs(); });
+$('#use-wanted').addEventListener('change', e => { prefs.wanted = e.target.checked; savePrefs(); });
 
 // ── 準備畫面 ──
 function prep({ title, text = '', visual = 'spinner', actions = [] }) {
@@ -195,6 +201,8 @@ function begin(mode) {
   engine = createEngine({ goalSec: prefs.minutes * 60, mode });
   renderer.reset();
   result = null;
+  poster = null;
+  snaps = mode === 'camera' && prefs.wanted ? sensors.camera?.snapshots : null;
   engine.on(onEngineEvent);
   show('game');
   setupHud(mode);
@@ -208,7 +216,7 @@ function begin(mode) {
   }
   lastLogic = performance.now();
   logicTimer = setInterval(logicTick, 100);
-  window.__ft = { engine, renderer, demoSignals };
+  window.__ft = { engine, renderer, demoSignals, get poster() { return poster; } };
 }
 
 function setupHud(mode) {
@@ -217,7 +225,7 @@ function setupHud(mode) {
   feed.hidden = mode === 'demo';
   feed.classList.toggle('compact', mode !== 'camera');
   $('#mic-meter').hidden = !sensors.mic;
-  $('#feed-text').textContent = mode === 'camera' ? 'LOCAL · 不上傳' : '手機感測中';
+  $('#feed-text').textContent = mode === 'camera' ? (snaps ? 'LOCAL · 通緝令截圖' : 'LOCAL · 不上傳') : '手機感測中';
   $('#hud-goal').textContent = `/ ${fmt(prefs.minutes * 60)}`;
   const meter = $('#hud-meter');
   meter.innerHTML = '<i></i>'.repeat(20);
@@ -254,6 +262,65 @@ function logicTick() {
     engine.tick(step, currentSignals());
     dt -= step;
   }
+  checkWanted();
+}
+
+// 剩一分鐘時先做通緝令，結算時就已經好了；目標不到一分鐘就在 80% 時做
+function checkWanted() {
+  const s = engine.state;
+  if (!snaps?.focus || poster || s.finished) return;
+  const due = s.goalSec > 60 ? s.goalSec - s.focusSec <= 60 : s.focusSec >= s.goalSec * 0.8;
+  if (due) makePoster('wanted');
+}
+
+function makePoster(kind) {
+  const s = engine.state;
+  const stats = { ...reportPayload(s), coins: s.finished ? s.coins : computeCoins({ ...s, success: false }) };
+  const p = { kind, status: 'pending', result: null };
+  poster = p;
+  fetchWanted({ kind, stats, focusImage: snaps.focus, upImage: snaps.up }).then(r => {
+    if (poster !== p) return;
+    p.status = 'done';
+    p.result = r;
+    syncPoster();
+  });
+  syncPoster();
+}
+
+const POSTER_LABEL = { wanted: '通緝令', arrest: '逮捕通知單' };
+function syncPoster() {
+  const box = $('#res-poster');
+  box.hidden = !poster;
+  if (!poster) return;
+  const done = poster.status === 'done';
+  box.classList.toggle('pending', !done);
+  $('#res-poster-label').textContent = done ? POSTER_LABEL[poster.kind] : `${POSTER_LABEL[poster.kind]}製作中…`;
+  const img = $('#res-poster-img');
+  if (done) img.src = poster.result.image;
+  else img.removeAttribute('src');
+  img.alt = POSTER_LABEL[poster.kind];
+}
+
+function openPoster() {
+  if (poster?.status !== 'done') return;
+  const { image } = poster.result;
+  $('#poster-view-img').src = image;
+  const a = $('#poster-download');
+  a.href = image;
+  a.download = `focus-thief-${poster.kind}.${image.startsWith('data:image/png') ? 'png' : 'jpg'}`;
+  $('#poster-share').hidden = !navigator.canShare;
+  $('#poster-view').hidden = false;
+}
+
+// 手機上用系統分享，可以直接丟到 IG 限時動態
+async function sharePoster() {
+  const { image } = poster?.result || {};
+  if (!image) return;
+  try {
+    const blob = await (await fetch(image)).blob();
+    const file = new File([blob], `focus-thief-${poster.kind}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, { type: blob.type });
+    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: '專注小偷' });
+  } catch { /* 使用者取消分享 */ }
 }
 
 function onEngineEvent(type, data) {
@@ -381,6 +448,11 @@ async function endHeist(success) {
   stopCommits = null;
   stopSensors();
   const s = engine.state;
+  // 失敗就改做逮捕通知單（剩一分鐘時做好的通緝令不用了）；成功但還沒做（例如中途沒拍到）就現在補做
+  if (snaps?.focus && screen === 'game') {
+    if (!success) makePoster('arrest');
+    else if (!poster) makePoster('wanted');
+  }
   const { streakUp, stats } = recordSession({ ...s });
   result = { payload: reportPayload(s), streakUp, stats };
   music.setTension(0);
@@ -405,6 +477,7 @@ function showResult(success) {
   $('#res-picks').textContent = `${s.lockpicksUsed}/${s.commits}`;
   $('#res-coins').textContent = `+${s.coins}`;
   $('#res-streak').textContent = result.streakUp ? `連續專注 ${result.stats.streak} 天` : '';
+  syncPoster();
   const p = $('#res-report');
   p.innerHTML = '<span class="caret"></span>';
   $('#res-source').textContent = '正在撰寫…';
@@ -450,6 +523,8 @@ function goHome() {
   stopSensors();
   if (engine && !engine.state.finished) engine.abort();
   engine = null;
+  poster = null;
+  $('#poster-view').hidden = true;
   speechSynthesis?.cancel?.();
   music.setTension(0.05);
   renderer.reset();
@@ -479,8 +554,11 @@ const actions = {
   abort: () => engine?.abort(),
   lockpick: () => engine?.useLockpick(),
   'fake-commit': () => engine?.addCommits(1),
-  again: () => { typing++; speechSynthesis?.cancel?.(); syncBriefing(); show('briefing'); },
+  again: () => { typing++; speechSynthesis?.cancel?.(); $('#poster-view').hidden = true; syncBriefing(); show('briefing'); },
   narrate,
+  poster: openPoster,
+  'poster-share': sharePoster,
+  'poster-close': () => { $('#poster-view').hidden = true; },
   qr: toggleQr,
   mute: () => {
     prefs.muted = !prefs.muted;

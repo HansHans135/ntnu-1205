@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import handler, { sanitize } from '../api/heist-report.js';
 import commits from '../api/github-commits.js';
+import wanted from '../api/wanted-poster.js';
 
 function mockReq(method, body, url = '/api/heist-report') {
   const req = Readable.from(body ? [JSON.stringify(body)] : []);
@@ -72,5 +73,69 @@ test('github-commits 驗證參數並回傳數量', async () => {
     assert.equal(ok.json().count, 3);
   } finally {
     globalThis.fetch = orig;
+  }
+});
+
+const JPG = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+
+test('wanted-poster 驗證截圖格式', async () => {
+  const { cleanImage } = await import('../api/wanted-poster.js');
+  assert.equal(cleanImage(JPG), JPG);
+  assert.equal(cleanImage('data:image/png;base64,AAAA'), null);
+  assert.equal(cleanImage('data:image/jpeg;base64,AA"}'), null);
+  assert.equal(cleanImage(`data:image/jpeg;base64,${'A'.repeat(500_000)}`), null);
+  process.env.OPENROUTER_API_KEY = 'test-key';
+  try {
+    const res = mockRes();
+    await wanted(mockReq('POST', { stats: {} }, '/api/wanted-poster'), res);
+    assert.equal(res.statusCode, 400);
+  } finally {
+    delete process.env.OPENROUTER_API_KEY;
+  }
+});
+
+test('wanted-poster 先寫罪名評語，再用 9:16 呼叫圖片模型；逮捕通知單換 prompt', async () => {
+  process.env.OPENROUTER_API_KEY = 'test-key';
+  const orig = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    sent.push(body);
+    const message = body.modalities
+      ? { content: '', images: [{ image_url: { url: 'data:image/png;base64,iVBOR' } }] }
+      : { content: '好的：{"crime":"偷看手機","comment":"他的手機比金庫還亮。"}' };
+    return new Response(JSON.stringify({ model: 'm', choices: [{ message }] }), { status: 200 });
+  };
+  try {
+    const res = mockRes();
+    await wanted(mockReq('POST', { kind: 'arrest', stats: { focusSec: 600, goalSec: 1500, caught: 2, distractSec: { phone: 40 } }, focusImage: JPG, upImage: JPG }, '/api/wanted-poster'), res);
+    assert.equal(res.statusCode, 200);
+    const out = res.json();
+    assert.equal(out.image, 'data:image/png;base64,iVBOR');
+    assert.equal(out.crime, '偷看手機');
+    assert.equal(sent.length, 2);
+    assert.match(sent[0].messages[0].content, /逮捕通知單/);
+    assert.deepEqual(sent[1].image_config, { aspect_ratio: '9:16' });
+    const parts = sent[1].messages[0].content;
+    assert.equal(parts.filter(p => p.type === 'image_url').length, 2);
+    assert.match(parts[0].text, /ARRESTED[\s\S]*罪名：偷看手機[\s\S]*滑手機 40 秒[\s\S]*40%/);
+  } finally {
+    globalThis.fetch = orig;
+    delete process.env.OPENROUTER_API_KEY;
+  }
+});
+
+test('wanted-poster 文字模型失敗時用模板評語，圖片失敗回 502 但帶評語給前端畫離線版', async () => {
+  process.env.OPENROUTER_API_KEY = 'test-key';
+  const orig = globalThis.fetch;
+  globalThis.fetch = async () => new Response('{}', { status: 500 });
+  try {
+    const res = mockRes();
+    await wanted(mockReq('POST', { stats: { distractSec: { away: 30 } }, focusImage: JPG }, '/api/wanted-poster'), res);
+    assert.equal(res.statusCode, 502);
+    assert.equal(res.json().crime, '擅離崗位');
+  } finally {
+    globalThis.fetch = orig;
+    delete process.env.OPENROUTER_API_KEY;
   }
 });

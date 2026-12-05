@@ -19,7 +19,7 @@ const check = (cond, msg) => { console.log(`${cond ? '✔' : '✘'} ${msg}`); if
 async function open(viewport, query = '') {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
-  page.on('console', m => { if (m.type() === 'error' && !/favicon|fonts\.g|status of (400|404|502|503)/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|fonts\.g|status of (400|404|502|503)|^INFO: /.test(m.text())) errors.push(`console: ${m.text()}`); });
   await page.goto(`${base}/${query}`);
   await page.evaluate(() => localStorage.clear());
   await page.reload();

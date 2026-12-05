@@ -304,6 +304,26 @@ kbd { font-family: var(--mono); font-size: 10px; padding: 2px 5px; border: 1px s
 .report p { font-family: var(--serif); font-weight: 600; font-size: clamp(15px, 1.6vw, 18px); line-height: 1.95; white-space: pre-line; min-height: 5.8em; color: var(--paper); letter-spacing: 0.04em; }
 .report p .caret { display: inline-block; width: 0.5em; height: 1.1em; vertical-align: -0.15em; background: var(--amber); animation: blink 0.9s steps(2) infinite; margin-left: 2px; }
 
+/* 通緝令縮圖與全螢幕檢視 */
+.report-row { display: flex; gap: 24px; align-items: flex-start; }
+.report-row .report { flex: 1; min-width: 0; }
+.poster-thumb { flex: none; width: 112px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.poster-thumb[hidden] { display: none; }
+.poster-thumb img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; display: block; border: 1px solid var(--line-2); background: rgba(235, 229, 214, 0.05); transition: border-color 0.2s, transform 0.2s; }
+.poster-thumb:hover img { border-color: var(--amber); transform: translateY(-2px); }
+.poster-thumb.pending img { animation: pulse 1.6s ease-in-out infinite; }
+.poster-thumb.pending { cursor: default; }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.poster-view {
+  position: fixed; inset: 0; z-index: 10; pointer-events: auto;
+  background: rgba(5, 7, 13, 0.94); display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; padding: calc(16px + var(--safe-t)) 16px calc(16px + var(--safe-b));
+}
+.poster-view[hidden] { display: none; }
+.poster-view img { max-height: calc(100% - 80px); max-width: 100%; aspect-ratio: 9 / 16; object-fit: contain; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
+.poster-actions { display: flex; gap: 10px; }
+.poster-actions .btn { text-decoration: none; }
+
 /* ── 窄螢幕 ── */
 @media (max-width: 720px) {
   .topbar { top: calc(9vh + 8px); }
@@ -340,6 +360,8 @@ kbd { font-family: var(--mono); font-size: 10px; padding: 2px 5px; border: 1px s
   .res-stats div:nth-child(n + 3) { border-top: 1px solid var(--line); }
   .result .actions .btn { flex: 1; justify-content: center; padding: 0 14px; letter-spacing: 0.12em; }
   .result .actions .btn.primary { flex-basis: 100%; order: -1; }
+  .report-row { gap: 14px; }
+  .poster-thumb { width: 76px; }
 }
 
 @media (max-height: 520px) and (orientation: landscape) {

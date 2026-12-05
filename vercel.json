@@ -1,0 +1,5 @@
+{
+  "functions": {
+    "api/wanted-poster.js": { "maxDuration": 120 }
+  }
+}
