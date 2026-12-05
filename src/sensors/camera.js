@@ -1,5 +1,6 @@
 // 鏡頭偵測：MediaPipe 物件辨識（EfficientDet Lite0），全部在瀏覽器本地執行，不錄影、不上傳。
 // 輸出訊號：phone（手上有手機）、away（畫面裡沒有人）
+// 另外偵測「67」手勢（兩手掌心朝上、一上一下交替擺動）：看到就呼叫 onSixSeven()，main.js 會讓警衛結束這場。
 // 另外隨機留兩張截圖給通緝令：專注（有人、沒手機、沒抬頭）與抬頭。只存在記憶體，玩家有開通緝令才會送出。
 // 效能：辨識在主執行緒上跑，會跟畫面搶時間，所以依實際花費自動調整頻率；不需要截圖時不載入、不跑臉部模型。
 
@@ -19,13 +20,20 @@ const FACE_DELAY = 5000;   // 開始偵測幾毫秒後、而且還需要截圖�
 const UP_DROP = 0.07;      // 鼻子比平常的位置高出多少（臉長比例）算抬頭
 const SNAP_GAP = 4000;     // 同一類截圖至少隔幾毫秒才考慮一次
 const SNAP_W = 512;
+const HAND_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const HAND_EVERY = 3;      // 平常每幾次跑一次手部偵測；畫面裡有兩隻手時改成每次都跑，才追得上擺動
+const HAND_UP_MS = 1200;   // 最後一次看到兩隻手之後多久還維持高頻偵測
+const SIX7_MS = 2500;      // 在這段時間內
+const SIX7_SWAPS = 3;      // 左右手高低至少交換幾次才算 67
+const SIX7_AMP = 0.4;      // 兩手高度差超過手掌長度的多少才算「一上一下」
 
 export function createCameraSensor({ snapshots = true } = {}) {
   const video = document.createElement('video');
   video.playsInline = true;
   video.muted = true;
   video.autoplay = true;
-  let stream = null, detector = null, face = null, timer = null, fileset = null, FaceLandmarker = null;
+  let stream = null, detector = null, face = null, timer = null, fileset = null, FaceLandmarker = null, hands = null;
+  let handsSeenAt = 0, handFrame = 0, sixSide = 0, sixSwaps = [], sixFired = false;
   const phoneHist = [];
   const pitchHist = [];
   let frame = 0, lookingUp = false, person = false, lastPerson = 0, startedAt = 0, costAvg = 0, faceLoading = false;
@@ -35,6 +43,7 @@ export function createCameraSensor({ snapshots = true } = {}) {
     detections: [],
     snapshots: { focus: null, up: null },
     snapping: snapshots, // 還要不要截圖；通緝令開始做之後 main.js 會關掉
+    onSixSeven: null,    // 偵測到 67 手勢時呼叫（一場只會叫一次）
     interval: MIN_INTERVAL, // 目前的辨識間隔（毫秒），除錯用
     video,
     status: 'idle',
@@ -51,6 +60,7 @@ export function createCameraSensor({ snapshots = true } = {}) {
       const vision = await import('@mediapipe/tasks-vision');
       const { FilesetResolver, ObjectDetector } = vision;
       FaceLandmarker = vision.FaceLandmarker;
+      loadHands(vision.HandLandmarker);
       fileset = await FilesetResolver.forVisionTasks(WASM_PATH);
       const opts = delegate => ({
         baseOptions: { modelAssetPath: MODEL_URL, delegate },
@@ -79,6 +89,8 @@ export function createCameraSensor({ snapshots = true } = {}) {
       detector = null;
       face?.close?.();
       face = null;
+      hands?.close?.();
+      hands = null;
       out.status = 'idle';
     },
   };
@@ -90,7 +102,9 @@ export function createCameraSensor({ snapshots = true } = {}) {
     detect();
     const cost = performance.now() - t0;
     costAvg = costAvg ? costAvg * 0.8 + cost * 0.2 : cost;
-    const delay = Math.min(MAX_INTERVAL, Math.max(MIN_INTERVAL, costAvg / CPU_SHARE));
+    // 兩手舉起來的時候暫時放寬頻率上限，抓得到 67 的上下擺動
+    const min = handsUp() ? 120 : MIN_INTERVAL;
+    const delay = Math.min(MAX_INTERVAL, Math.max(min, costAvg / CPU_SHARE));
     out.interval = Math.round(delay);
     timer = setTimeout(tick, delay);
   }
@@ -105,8 +119,55 @@ export function createCameraSensor({ snapshots = true } = {}) {
     }).then(f => { if (timer && out.snapping) face = f; else f.close(); }).catch(() => {});
   }
 
+  // 手部模型只用來找 67 手勢，在背景載入（等物件辨識先跑起來），失敗就只是不會偵測 67
+  function loadHands(HandLandmarker) {
+    const opts = delegate => ({
+      baseOptions: { modelAssetPath: HAND_MODEL_URL, delegate },
+      runningMode: 'VIDEO',
+      numHands: 2,
+    });
+    HandLandmarker.createFromOptions(fileset, opts('GPU'))
+      .catch(() => HandLandmarker.createFromOptions(fileset, opts('CPU')))
+      .then(h => { if (timer !== null || out.status === 'camera') hands = h; else h.close(); })
+      .catch(() => {});
+  }
+
+  const handsUp = () => performance.now() - handsSeenAt < HAND_UP_MS;
+
+  // 67：兩隻手一上一下、高低一直交換。用兩手掌心的高度差，超過手掌長度的 SIX7_AMP 才算有一邊比較高
+  function checkSixSeven() {
+    let res;
+    try {
+      res = hands.detectForVideo(video, performance.now());
+    } catch {
+      return;
+    }
+    const now = performance.now();
+    const lms = res.landmarks || [];
+    if (lms.length < 2) return;
+    handsSeenAt = lastPerson = now; // 舉著兩隻手的時候人一定在
+    const palm = lm => [0, 5, 9, 13, 17].reduce((y, i) => y + lm[i].y, 0) / 5;
+    const size = lm => Math.hypot(lm[9].x - lm[0].x, lm[9].y - lm[0].y);
+    const [a, b] = [...lms].sort((p, q) => p[0].x - q[0].x);
+    const d = (palm(a) - palm(b)) / Math.max(0.01, (size(a) + size(b)) / 2);
+    const side = d > SIX7_AMP ? 1 : d < -SIX7_AMP ? -1 : 0;
+    if (side && side !== sixSide) {
+      if (sixSide) sixSwaps.push(now);
+      sixSide = side;
+    }
+    sixSwaps = sixSwaps.filter(t => now - t < SIX7_MS);
+    if (sixSwaps.length >= SIX7_SWAPS && !sixFired) {
+      sixFired = true;
+      out.onSixSeven?.();
+    }
+  }
+
   function detect() {
     if (!detector || video.readyState < 2) return;
+    if (hands && !sixFired && (handsUp() || ++handFrame % HAND_EVERY === 0)) {
+      checkSixSeven();
+      return;
+    }
     // 臉部關鍵點跟物件辨識輪流跑，不會同一次兩個模型一起卡住畫面
     if (face && out.snapping && ++frame % FACE_EVERY === 0) {
       lookingUp = person && checkLookingUp();

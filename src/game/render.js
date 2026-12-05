@@ -41,6 +41,9 @@ function rng(seed) {
 }
 
 const lerp = (a, b, t) => a + (b - a) * t;
+// 67 手勢被抓包的過場時間軸（秒）：警衛衝過來 → 押在地上打 → 黑場 → 綁上十字架抽鞭子
+export const BUST = { pin: 0.8, black: 3.4, cross: 4.2, end: 8.6, punch: 0.3, whip: 0.95 };
+const BUST_POPS = ['砰！', 'POW!', '咚！', '揍！', 'BAM!'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const smooth = t => t * t * (3 - 2 * t);
 
@@ -127,6 +130,7 @@ export function createRenderer(canvas) {
     guardInfo: pickGuard(), // 主警衛的名字與個性（每場隨機）
     flow: 0,         // 心流光暈 0..1
     flowSpark: 0,
+    bust: null,      // 67 被抓包的過場 { t, x, gx, hits, onHit, pops }
   };
   let onLightning = null;
 
@@ -366,7 +370,7 @@ export function createRenderer(canvas) {
       return { knee, foot, toe };
     });
 
-    const lean = guard ? 0.05 : 0.32 + crouch * 0.45;
+    const lean = o.lean ?? (guard ? 0.05 : 0.32 + crouch * 0.45);
     const sh = { x: hip.x + Math.sin(lean) * torso, y: hip.y - Math.cos(lean) * torso };
     const headLean = guard ? 0.05 : lean * 0.55;
     const head = { x: sh.x + Math.sin(headLean) * 14 * S + (guard ? 0 : 3), y: sh.y - Math.cos(headLean) * 14 * S };
@@ -383,6 +387,7 @@ export function createRenderer(canvas) {
         a1 = 0.55 + Math.sin(p + Math.PI) * 0.28 * walkAmp + crouch * 0.25 + (i ? -0.15 : 0);
         a2 = a1 + 1.25 + Math.sin(p) * 0.15 * walkAmp;
       }
+      if (o.arms) [a1, a2] = o.arms[i]; // 指定姿勢（67 被抓包的過場：綁在十字架上）
       const elbow = { x: sh.x + Math.sin(a1) * upper, y: sh.y + Math.cos(a1) * upper };
       const hand = { x: elbow.x + Math.sin(a2) * lower, y: elbow.y + Math.cos(a2) * lower };
       return { elbow, hand };
@@ -1429,6 +1434,192 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
+  // ── 67 被抓包的過場 ──
+  function updateBust(dt) {
+    const b = st.bust;
+    b.t += dt;
+    const t = b.t;
+    st.thiefX = b.x;
+    st.cover = null;
+    st.inCover = 0;
+    st.hide = 0;
+    st.alarm = 1;
+    st.alarmT += dt;
+    st.talk = null;
+    // 主警衛：衝過來壓在小偷身上，黑場後換到十字架右邊拿鞭子
+    if (t < BUST.pin) st.guardX = lerp(b.gx, b.x + 24, 1 - Math.pow(1 - t / BUST.pin, 2));
+    else st.guardX = t < BUST.cross ? b.x + 24 : b.x + 140;
+    st.guardFacing = -1;
+    st.extras.forEach((e, i) => {
+      e.x = lerp(e.x, b.x + 150 + i * 46, 1 - Math.exp(-dt * 3));
+      e.facing = -1;
+      e.walk = 0;
+    });
+    // 黑場轉場
+    if (t > BUST.black - 0.4 && t < BUST.cross + 0.4) st.fade = clamp(1 - Math.abs(t - (BUST.black + BUST.cross) / 2) / 0.8, 0, 1);
+    // 每一拳／每一鞭打中的瞬間：震動、閃光、跳字、叫 main.js 放音效
+    let kind = null, n = 0;
+    if (t >= BUST.pin + 0.2 && t < BUST.black - 0.3) { kind = 'punch'; n = Math.floor((t - BUST.pin - 0.2) / BUST.punch) + 1; }
+    else if (t >= BUST.cross + 0.6 && t < BUST.end - 0.5) { kind = 'whip'; n = Math.floor((t - BUST.cross - 0.6 - BUST.whip * 0.66) / BUST.whip) + 1; }
+    if (kind && n > (b.hits[kind] || 0)) {
+      b.hits[kind] = n;
+      const whip = kind === 'whip';
+      const hx = whip ? b.x + 6 : b.x - 40, hy = whip ? FLOOR - 120 : FLOOR - 26;
+      st.shake = whip ? 0.5 : 0.35;
+      st.flash = whip ? 0.45 : 0.25;
+      st.flashColor = whip ? '255,255,255' : C.red;
+      spawnSparks(hx, hy, whip ? 14 : 8, whip ? C.gold : '255,255,255');
+      b.pops.push({ x: hx + (Math.random() - 0.5) * 60, y: hy - 30 - Math.random() * 40, text: whip ? '啪！' : BUST_POPS[n % BUST_POPS.length], t: 0, rot: (Math.random() - 0.5) * 0.5 });
+      b.onHit?.(kind);
+    }
+    for (const p of b.pops) p.t += dt;
+    b.pops = b.pops.filter(p => p.t < 0.7);
+  }
+
+  function drawBust() {
+    const b = st.bust, t = b.t;
+    const tx = sx(b.x), gx = sx(st.guardX);
+    const figs = [];
+    for (const e of st.extras) figs.push([drawGuard(100, e), e]);
+    const thiefOpts = { kind: 'thief', look: st.look, t: st.t, rim: C.rimWarm, rimDir: 1, walkAmp: 0 };
+    if (t < BUST.pin) {
+      // 小偷嚇到僵住，警衛衝過來
+      drawFigure(tx, FLOOR, { ...thiefOpts, facing: 1, crouch: 0.1, arms: [[2.6, 2.9], [2.4, 2.8]] });
+      drawFigure(gx, FLOOR, { kind: 'guard', facing: -1, phase: t * 16, walkAmp: 1, aimArm: 1.7, rim: 'rgba(255,80,90,0.9)', rimDir: 1 });
+    } else if (t < BUST.cross) {
+      // 押在地上打：小偷往後倒平，警衛跪在旁邊一拳一拳揍下去，捲起一團打架的煙
+      const k = clamp((t - BUST.pin) / 0.25, 0, 1);
+      ctx.save();
+      ctx.translate(tx, FLOOR);
+      ctx.rotate(-1.5 * k + Math.sin(t * 40) * 0.03 * k);
+      drawFigure(0, 0, { ...thiefOpts, facing: 1, crouch: 0, arms: [[2.4, 3], [2.6, 3.1]] });
+      ctx.restore();
+      const p = ((t - BUST.pin) % BUST.punch) / BUST.punch;
+      const arm = p < 0.5 ? lerp(2.6, 0.5, p * 2) : lerp(0.5, 2.6, (p - 0.5) * 2);
+      ctx.save();
+      ctx.translate(gx, FLOOR);
+      ctx.rotate(-0.55 * k);
+      drawFigure(0, 0, { kind: 'guard', facing: -1, crouch: k, walkAmp: 0, aimArm: arm, rim: 'rgba(255,80,90,0.9)', rimDir: 1 });
+      ctx.restore();
+      if (k > 0.5) drawBrawlCloud(tx - 30, FLOOR - 30, t);
+    } else {
+      // 綁在十字架上，警衛在右邊甩鞭子
+      drawCross(tx, FLOOR);
+      const flinch = (b.hits.whip || 0) && (t - BUST.cross - 0.6 - BUST.whip * 0.66) % BUST.whip < 0.2 ? 3 : 0;
+      drawFigure(tx + flinch, FLOOR - 28, { ...thiefOpts, facing: -1, crouch: 0, lean: 0.08, breath: st.t * 6, arms: [[2.25, 2.25], [-2.25, -2.25]] });
+      drawRopes(tx, FLOOR);
+      const p = t < BUST.cross + 0.6 ? 0 : ((t - BUST.cross - 0.6) % BUST.whip) / BUST.whip;
+      const arm = p < 0.55 ? lerp(1.2, -2.4, p / 0.55) : p < 0.7 ? lerp(-2.4, 1.4, (p - 0.55) / 0.15) : lerp(1.4, 1.2, (p - 0.7) / 0.3);
+      const g = drawFigure(gx, FLOOR, { kind: 'guard', facing: -1, walkAmp: 0, aimArm: arm, rim: 'rgba(255,80,90,0.9)', rimDir: 1 });
+      drawWhip(g.hand, tx + 10, p);
+    }
+    for (const p of b.pops) {
+      ctx.save();
+      ctx.translate(sx(p.x), p.y - p.t * 40);
+      ctx.rotate(p.rot);
+      const s = 0.6 + Math.min(1, p.t * 8) * 0.6;
+      ctx.scale(s, s);
+      ctx.globalAlpha = clamp(1 - (p.t - 0.4) / 0.3, 0, 1);
+      ctx.font = '700 34px "Oswald", "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = '#1a0508';
+      ctx.strokeText(p.text, 0, 0);
+      ctx.fillStyle = `rgb(${C.gold})`;
+      ctx.fillText(p.text, 0, 0);
+      ctx.restore();
+    }
+    return figs;
+  }
+
+  // 卡通打架煙：一團灰色的雲在原地抖，偶爾冒出拳頭和星星
+  function drawBrawlCloud(x, y, t) {
+    ctx.save();
+    for (let i = 0; i < 9; i++) {
+      const a = i / 9 * Math.PI * 2 + t * 3;
+      const r = 26 + Math.sin(t * 13 + i * 2.1) * 5;
+      ctx.fillStyle = i % 2 ? 'rgba(170,175,190,0.55)' : 'rgba(120,126,140,0.5)';
+      ctx.beginPath();
+      ctx.arc(x + Math.cos(a) * 44, y + Math.sin(a) * 18, r, 0, 7);
+      ctx.fill();
+    }
+    ctx.fillStyle = `rgb(${C.gold})`;
+    for (let i = 0; i < 4; i++) {
+      const a = t * 7 + i * 1.7;
+      drawStar(x + Math.cos(a) * 60, y - 10 + Math.sin(a * 1.3) * 28, 6 + (i % 2) * 3);
+    }
+    ctx.restore();
+  }
+
+  function drawStar(x, y, r) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = i / 10 * Math.PI * 2 - Math.PI / 2, rr = i % 2 ? r * 0.45 : r;
+      ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    ctx.fill();
+  }
+
+  function drawCross(x, floor) {
+    ctx.save();
+    ctx.fillStyle = '#3b2616';
+    ctx.fillRect(x - 8, floor - 205, 16, 205);
+    ctx.fillRect(x - 70, floor - 172, 140, 15);
+    ctx.fillStyle = 'rgba(255,190,120,0.18)';
+    ctx.fillRect(x + 4, floor - 205, 4, 205);
+    ctx.fillRect(x - 70, floor - 172, 140, 3);
+    ctx.fillStyle = '#24170d';
+    ctx.fillRect(x - 26, floor - 8, 52, 8);
+    ctx.restore();
+  }
+
+  function drawRopes(x, floor) {
+    ctx.save();
+    ctx.strokeStyle = '#c9a46a';
+    ctx.lineWidth = 3;
+    for (const [rx, ry] of [[-41, floor - 166], [41, floor - 166], [0, floor - 92], [0, floor - 40]]) {
+      for (let i = 0; i < 2; i++) {
+        ctx.beginPath();
+        ctx.ellipse(x + rx, ry + i * 5 - 2, rx ? 7 : 13, 3, 0, 0, 7);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  // 鞭子：從警衛手上甩出去，p 是這一鞭的進度（0.55～0.7 甩出、打中）
+  function drawWhip(hand, tipX, p) {
+    const back = { x: hand.x + 80, y: hand.y - 70 };
+    const hit = { x: tipX, y: FLOOR - 118 };
+    const rest = { x: hand.x - 30, y: FLOOR - 4 };
+    let tip;
+    if (p < 0.55) tip = { x: lerp(rest.x, back.x, p / 0.55), y: lerp(rest.y, back.y, p / 0.55) };
+    else if (p < 0.7) { const k = (p - 0.55) / 0.15; tip = { x: lerp(back.x, hit.x, k), y: lerp(back.y, hit.y, k) }; }
+    else { const k = (p - 0.7) / 0.3; tip = { x: lerp(hit.x, rest.x, k), y: lerp(hit.y, rest.y, k) }; }
+    const mx = (hand.x + tip.x) / 2, my = Math.max(hand.y, tip.y) + 30 + Math.sin(st.t * 18) * 6;
+    ctx.save();
+    ctx.strokeStyle = '#2a1a10';
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(hand.x, hand.y);
+    ctx.quadraticCurveTo(mx, my, tip.x, tip.y);
+    ctx.stroke();
+    if (p > 0.62 && p < 0.74) {
+      ctx.strokeStyle = 'rgba(255,240,200,0.8)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 5; i++) {
+        const a = i / 5 * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(hit.x + Math.cos(a) * 8, hit.y + Math.sin(a) * 8);
+        ctx.lineTo(hit.x + Math.cos(a) * 20, hit.y + Math.sin(a) * 20);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   // ── 主更新與繪製 ──
   function frame(dt, g) {
     // g: { mode: 'title'|'game'|'result', progress, suspicion, phase, success }
@@ -1559,6 +1750,7 @@ export function createRenderer(canvas) {
     st.shake = Math.max(0, st.shake - dt * 2.5);
     st.flash = Math.max(0, st.flash - dt * 2.2);
     st.lightning = Math.max(0, st.lightning - dt * 5);
+    if (st.bust) updateBust(dt);
     st.nextLightning -= dt;
     if (st.nextLightning <= 0 && theme.lightning) {
       st.lightning = 1;
@@ -1629,6 +1821,7 @@ export function createRenderer(canvas) {
       drawVault(vTop);
     };
     const actors = () => {
+      if (st.bust) return drawBust();
       const figs = [[drawGuard(g.suspicion || 0), primaryGuard()]];
       for (const e of st.extras) figs.push([drawGuard(g.suspicion || 0, e), e]);
       if (!behindCover) thief();
@@ -1788,6 +1981,13 @@ export function createRenderer(canvas) {
       st.flashColor = '120,220,255';
       spawnSparks(st.thiefX + 10, FLOOR - 80, 26, '120,220,255');
     },
+    // 67 手勢被抓包：播一段約 BUST.end 秒的過場；onHit('punch' | 'whip') 在每次打中時呼叫（放音效用）
+    busted(onHit) {
+      st.bust = { t: 0, x: st.thiefX, gx: st.guardX, hits: {}, onHit, pops: [] };
+      st.shake = 1;
+      st.flash = 1;
+      st.flashColor = C.red;
+    },
     vaultOpened() {
       st.flash = 0.8;
       st.flashColor = C.gold;
@@ -1809,6 +2009,7 @@ export function createRenderer(canvas) {
       st.wasAlert = st.wasAlarm = false;
       st.alarm = 0;
       st.hide = 0;
+      st.bust = null;
     },
     onLightning(fn) { onLightning = fn; },
     // 給 e2e 檢查角色位置用

@@ -271,6 +271,27 @@ export const sfx = {
     s.connect(sf).connect(sg).connect(sfxBus); send(sg, 0.4);
     s.start(t + 0.1); s.stop(t + 3);
   },
+  // 67 被抓包的過場：揍一拳（悶響）
+  punch() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+    const g = ctx.createGain(); env(g, t, 0.001, 0.7, 0.15);
+    o.connect(g).connect(sfxBus); o.start(t); o.stop(t + 0.2);
+    const n = noise(); const nf = ctx.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 1400;
+    const ng = ctx.createGain(); env(ng, t, 0.001, 0.35, 0.08);
+    n.connect(nf).connect(ng).connect(sfxBus); n.start(t); n.stop(t + 0.12);
+  },
+  // 67 被抓包的過場：鞭子（尖銳的啪）
+  whip() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const n = noise(); const nf = ctx.createBiquadFilter(); nf.type = 'highpass';
+    nf.frequency.setValueAtTime(1200, t); nf.frequency.exponentialRampToValueAtTime(5000, t + 0.04);
+    const ng = ctx.createGain(); env(ng, t, 0.001, 0.8, 0.07);
+    n.connect(nf).connect(ng).connect(sfxBus); send(ng, 0.5); n.start(t); n.stop(t + 0.12);
+  },
   lockpick() {
     if (!ctx) return;
     const t = ctx.currentTime;

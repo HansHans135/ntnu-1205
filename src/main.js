@@ -1,5 +1,5 @@
 import { createEngine, SIGNAL_LABELS, computeCoins } from './game/engine.js';
-import { createRenderer } from './game/render.js';
+import { createRenderer, BUST } from './game/render.js';
 import { createVaultLock, TIME_LIMIT as VAULT_TIME } from './game/vault.js';
 import { music, sfx, restMusic } from './audio/music.js';
 import { createRestScene } from './game/rest.js';
@@ -222,6 +222,7 @@ async function startHeist() {
   try {
     if (mode === 'camera') {
       const cam = createCameraSensor({ snapshots: prefs.wanted });
+      cam.onSixSeven = sixSeven;
       prep({ title: '啟動監視系統', text: '請允許使用鏡頭。畫面只在這台裝置上分析。' });
       await cam.start(msg => { if (msg && token === prepToken) $('#prep-text').textContent = msg; });
       sensors.camera = cam;
@@ -604,9 +605,34 @@ function onEngineEvent(type, data) {
       subtitle('有人替你引開了警衛', '一把神秘的鑰匙派上用場。它是哪來的？休息時揭曉。', 'warn');
       break;
     case 'finish':
-      endHeist(data.success);
+      if (engine.state.busted) playBust();
+      else endHeist(data.success);
       break;
   }
+}
+
+// 偵測到 67 手勢（鏡頭，或示範模式按 7）：警衛直接結束這場
+function sixSeven() {
+  if (screen !== 'game' || !engine || engine.state.finished || vault) return;
+  engine.bust();
+}
+
+// 67 被抓包：警衛把小偷押在地上打、綁上十字架抽鞭子，演完才進結算（這場算失敗）
+async function playBust() {
+  const e = engine;
+  clearInterval(logicTimer);
+  stopSensors();
+  sfx.alarm();
+  music.setTension(1);
+  navigator.vibrate?.([300, 100, 300]);
+  subtitle('67 被抓包了', '偵測到 67 手勢。警衛決定好好教訓這個小偷，這次專注到此結束。', 'danger');
+  renderer.busted(kind => (kind === 'whip' ? sfx.whip() : sfx.punch()));
+  await wait(BUST.cross * 1000);
+  if (engine !== e || screen !== 'game') return;
+  subtitle('綁上十字架', '專心的時候別比 67。', 'danger');
+  await wait((BUST.end - BUST.cross) * 1000);
+  if (engine !== e || screen !== 'game') return;
+  endHeist(false);
 }
 
 function subtitle(head, text, tone = '') {
@@ -1137,9 +1163,9 @@ function shopEquip(id) {
 function showResult(success) {
   const s = engine.state;
   show('result');
-  $('#res-code').textContent = success ? 'OPERATION COMPLETE' : 'OPERATION ABORTED';
+  $('#res-code').textContent = success ? 'OPERATION COMPLETE' : s.busted ? 'OPERATION BUSTED' : 'OPERATION ABORTED';
   const title = $('#res-title');
-  title.textContent = success ? '金庫已開啟' : '行動中止';
+  title.textContent = success ? '金庫已開啟' : s.busted ? '67 被抓包' : '行動中止';
   title.classList.toggle('success', success);
   $('#res-focus').textContent = fmt(s.focusSec);
   $('#res-caught').textContent = s.caught;
@@ -1605,6 +1631,7 @@ const actions = {
   home: goHome,
   start: () => startHeist(),
   abort: () => engine?.abort(),
+  'six-seven': () => sixSeven(),
   lockpick: () => engine?.useLockpick(),
   'fake-commit': () => engine?.addCommits(1),
   again: () => { stopRest(); music.start(); typing++; speechSynthesis?.cancel?.(); $('#poster-view').hidden = true; syncBriefing(); show('briefing'); },
@@ -1674,6 +1701,7 @@ addEventListener('keydown', e => {
     if (KEYMAP[k] && engine.state.mode === 'demo') demoSignals[KEYMAP[k]] = true;
     if (k === 'l') engine.useLockpick();
     if (k === 'c' && engine.state.mode === 'demo') engine.addCommits(1);
+    if (k === '7' && engine.state.mode === 'demo') sixSeven();
   }
   if (k === 'escape' && (screen === 'briefing' || screen === 'archive' || screen === 'shop' || screen === 'route')) goHome();
   if (k === 'escape' && !$('#poster-view').hidden) $('#poster-view').hidden = true;

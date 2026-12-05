@@ -75,6 +75,7 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     streak: 0,
     finished: false,
     success: false,
+    busted: false,   // 被 67 手勢抓包，這場直接結束
   };
   const listeners = new Set();
   const emit = (type, data) => listeners.forEach(fn => fn(type, data));
@@ -194,6 +195,16 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     emit('caught', { lost });
   }
 
+  // 67 手勢：警衛直接把小偷押走，這場專注到此結束。替身玩偶、commit 鑰匙都擋不住
+  function bust() {
+    if (s.finished) return false;
+    s.busted = true;
+    s.caught += 1;
+    emit('busted');
+    finish(false);
+    return true;
+  }
+
   function useLockpick() {
     if (s.finished || s.lockpicks <= 0 || s.phase === 'alarm') return false;
     s.lockpicks -= 1;
@@ -245,6 +256,7 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     useLockpick,
     addCommits,
     addVaultBonus,
+    bust,
     abort: () => finish(false),
     on: fn => (listeners.add(fn), () => listeners.delete(fn)),
     get progress() { return s.goalSec > 0 ? s.focusSec / s.goalSec : 0; },
