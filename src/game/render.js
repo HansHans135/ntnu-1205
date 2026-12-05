@@ -32,7 +32,10 @@ const C = {
 };
 
 // 文物的光暈顏色（展示台與戰利品預覽共用）
-const ART_HUE = { vase: '120,200,255', gem: '120,255,210', crown: C.gold, mask: '255,150,110', egg: '255,120,200', gold: C.gold, jade: '120,230,160', chip: '90,240,255' };
+const ART_HUE = {
+  vase: '120,200,255', gem: '120,255,210', crown: C.gold, mask: '255,150,110', egg: '255,120,200', gold: C.gold, jade: '120,230,160', chip: '90,240,255',
+  scroll: '235,215,170', watch: C.gold, cabbage: '140,240,160', meat: '255,170,110', trophy: C.gold,
+};
 
 // 可重現的亂數，讓場景每次長得一樣
 function rng(seed) {
@@ -899,6 +902,122 @@ export function createRenderer(canvas) {
       ctx.fillStyle = g; ctx.fillRect(-16, -16, 32, 32);
       ctx.fillStyle = `rgba(90,240,255,${0.6 + 0.3 * Math.sin(t * 3)})`; ctx.fillRect(-7, -7, 14, 14);
       ctx.translate(0, -fy);
+    } else if (kind === 'scroll') {
+      // 古畫掛軸：遠山、題字、紅色印章
+      ctx.fillStyle = '#2a1f14'; ctx.fillRect(-12, -6, 24, 6);
+      ctx.fillStyle = '#4a3220'; ctx.fillRect(-1, -14, 2, 8);
+      const g = ctx.createLinearGradient(0, -72, 0, -18);
+      g.addColorStop(0, '#f1e6c8'); g.addColorStop(1, '#cdb88c');
+      ctx.fillStyle = g; ctx.fillRect(-16, -72, 32, 56);
+      ctx.fillStyle = '#3c5a4a'; ctx.fillRect(-16, -72, 32, 3); ctx.fillRect(-16, -19, 32, 3);
+      ctx.fillStyle = 'rgba(36,48,58,0.3)';
+      ctx.beginPath(); ctx.moveTo(-14, -28); ctx.lineTo(-4, -40); ctx.lineTo(4, -31); ctx.lineTo(14, -40); ctx.lineTo(14, -24); ctx.lineTo(-14, -24); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = 'rgba(36,48,58,0.6)';
+      ctx.beginPath(); ctx.moveTo(-14, -24); ctx.lineTo(-7, -42); ctx.lineTo(-2, -34); ctx.lineTo(5, -50); ctx.lineTo(14, -30); ctx.lineTo(14, -24); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(36,48,58,0.65)'; ctx.lineWidth = 0.9;
+      ctx.beginPath(); ctx.moveTo(9, -66); ctx.lineTo(9, -56); ctx.moveTo(12, -66); ctx.lineTo(12, -59); ctx.stroke();
+      ctx.fillStyle = '#b3202a'; ctx.fillRect(8.5, -54, 4, 4);
+      ctx.fillStyle = '#5a3a1e'; ctx.fillRect(-20, -76, 40, 4); ctx.fillRect(-20, -16, 40, 4);
+      ctx.fillStyle = '#c8a050';
+      ctx.beginPath(); ctx.arc(-21, -14, 2.5, 0, 7); ctx.moveTo(23.5, -14); ctx.arc(21, -14, 2.5, 0, 7); ctx.fill();
+    } else if (kind === 'watch') {
+      // 懷錶：指針會走、整支輕輕擺動
+      ctx.fillStyle = '#2a2414'; ctx.fillRect(-12, -6, 24, 6);
+      ctx.save();
+      ctx.translate(0, -40);
+      ctx.rotate(Math.sin(t * 1.1) * 0.1);
+      ctx.strokeStyle = '#d9b36a'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(0, -29, 4.5, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(4, -31); ctx.bezierCurveTo(14, -40, 24, -30, 19, -16); ctx.stroke();
+      const g = ctx.createRadialGradient(-7, -7, 2, 0, 0, 24);
+      g.addColorStop(0, '#fff0b8'); g.addColorStop(0.6, '#c9952f'); g.addColorStop(1, '#6e4a12');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 22, 0, 7); ctx.fill();
+      ctx.fillStyle = '#d9b36a'; ctx.fillRect(-3, -26, 6, 5);
+      ctx.fillStyle = '#f6efe0'; ctx.beginPath(); ctx.arc(0, 0, 17, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#3a2e1a'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2, r0 = i % 3 ? 14.5 : 12.5;
+        ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0); ctx.lineTo(Math.cos(a) * 16, Math.sin(a) * 16);
+      }
+      ctx.stroke();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.sin(t * 0.25) * 8, -Math.cos(t * 0.25) * 8); ctx.stroke();
+      ctx.lineWidth = 1.1; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.sin(t * 1.5) * 12.5, -Math.cos(t * 1.5) * 12.5); ctx.stroke();
+      ctx.fillStyle = '#b3202a'; ctx.beginPath(); ctx.arc(0, 0, 1.6, 0, 7); ctx.fill();
+      ctx.restore();
+    } else if (kind === 'cabbage') {
+      // 翠玉白菜：白色菜梗、綠色菜葉，葉尖停著一隻小蟲
+      ctx.fillStyle = '#3a2a1a'; ctx.fillRect(-14, -6, 28, 6);
+      const s = ctx.createLinearGradient(0, -6, 0, -74);
+      s.addColorStop(0, '#f4f8ef'); s.addColorStop(0.5, '#d6ecd0'); s.addColorStop(1, '#78cf84');
+      ctx.fillStyle = s;
+      ctx.beginPath(); ctx.moveTo(-10, -6); ctx.bezierCurveTo(-16, -30, -15, -54, -7, -74); ctx.lineTo(7, -74); ctx.bezierCurveTo(15, -54, 16, -30, 10, -6); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(-3, -10); ctx.bezierCurveTo(-6, -30, -5, -50, -2, -68); ctx.moveTo(3, -10); ctx.bezierCurveTo(6, -30, 5, -50, 2, -66); ctx.stroke();
+      const l = ctx.createLinearGradient(-20, -84, 20, -30);
+      l.addColorStop(0, '#8fe89a'); l.addColorStop(1, '#1d6b34');
+      ctx.fillStyle = l;
+      ctx.beginPath(); ctx.moveTo(-7, -30); ctx.bezierCurveTo(-26, -40, -24, -70, -11, -82); ctx.bezierCurveTo(-5, -66, -4, -48, -7, -30); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(7, -36); ctx.bezierCurveTo(26, -46, 22, -74, 6, -84); ctx.bezierCurveTo(4, -68, 4, -52, 7, -36); ctx.fill();
+      ctx.strokeStyle = 'rgba(220,255,225,0.5)';
+      ctx.beginPath(); ctx.moveTo(-8, -34); ctx.quadraticCurveTo(-16, -56, -11, -78); ctx.moveTo(8, -40); ctx.quadraticCurveTo(15, -62, 7, -80); ctx.stroke();
+      ctx.fillStyle = '#2f6b2a';
+      ctx.beginPath(); ctx.ellipse(11, -70, 3.6, 1.6, -1, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#2f6b2a'; ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.moveTo(12.5, -73); ctx.lineTo(16, -80); ctx.moveTo(13.5, -72); ctx.lineTo(18, -77); ctx.stroke();
+    } else if (kind === 'meat') {
+      // 肉形石：金色台座上一塊層次分明的東坡肉
+      const base = ctx.createLinearGradient(0, -10, 0, 0);
+      base.addColorStop(0, '#ffe39a'); base.addColorStop(1, '#8a5a14');
+      ctx.fillStyle = base;
+      ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(-18, -9); ctx.lineTo(18, -9); ctx.lineTo(22, 0); ctx.closePath(); ctx.fill();
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-24, -9);
+      ctx.bezierCurveTo(-29, -22, -25, -40, -11, -45);
+      ctx.bezierCurveTo(-3, -48, 8, -47, 15, -44);
+      ctx.bezierCurveTo(27, -38, 29, -22, 24, -9);
+      ctx.closePath();
+      ctx.clip();
+      // 從最上面的豬皮往下畫：每一層都從底部填到自己的上緣（波浪線），下一層蓋上去，露出來的就是一條一條的肥瘦肉
+      const bands = [['#5a240c', -50], ['#e9cf9f', -38], ['#9a4422', -35], ['#f0d8ac', -29], ['#8c3b1c', -26], ['#ecd09e', -20], ['#a04a24', -16]];
+      bands.forEach(([c, top], i) => {
+        ctx.fillStyle = c;
+        ctx.beginPath(); ctx.moveTo(-32, 0);
+        for (let x = -32; x <= 32; x += 2) ctx.lineTo(x, top + Math.sin(x * 0.21 + i * 1.7) * 1.5);
+        ctx.lineTo(32, 0); ctx.closePath(); ctx.fill();
+      });
+      // 豬皮的毛孔、油亮的反光，兩側暗一點做出立體感
+      ctx.fillStyle = 'rgba(25,8,2,0.6)';
+      for (let i = 0; i < 18; i++) { ctx.beginPath(); ctx.arc(-17 + ((i * 7.7) % 34), -44 + ((i * 3.3) % 5), 0.75, 0, 7); ctx.fill(); }
+      ctx.fillStyle = 'rgba(255,215,170,0.3)';
+      ctx.beginPath(); ctx.ellipse(-7, -43.5, 9, 2.2, -0.2, 0, 7); ctx.fill();
+      const shade = ctx.createLinearGradient(-26, 0, 26, 0);
+      shade.addColorStop(0, 'rgba(0,0,0,0.35)'); shade.addColorStop(0.3, 'rgba(0,0,0,0)'); shade.addColorStop(0.75, 'rgba(0,0,0,0)'); shade.addColorStop(1, 'rgba(0,0,0,0.4)');
+      ctx.fillStyle = shade; ctx.fillRect(-30, -52, 60, 44);
+      ctx.restore();
+    } else if (kind === 'trophy') {
+      // 獎盃：杯身、兩邊把手、中間一顆星
+      ctx.fillStyle = '#20293a'; ctx.fillRect(-15, -8, 30, 8);
+      ctx.fillStyle = '#2e3a52'; ctx.fillRect(-10, -14, 20, 6);
+      const g = ctx.createLinearGradient(-20, 0, 20, 0);
+      g.addColorStop(0, '#a8701e'); g.addColorStop(0.42, '#ffe39a'); g.addColorStop(1, '#8a5a14');
+      ctx.fillStyle = g;
+      ctx.fillRect(-3, -29, 6, 15);
+      ctx.beginPath(); ctx.ellipse(0, -29, 8, 2.5, 0, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-18, -68); ctx.lineTo(18, -68); ctx.bezierCurveTo(18, -44, 9, -32, 0, -30); ctx.bezierCurveTo(-9, -32, -18, -44, -18, -68); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = g; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(-18, -56, 7, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
+      ctx.beginPath(); ctx.arc(18, -56, 7, -Math.PI * 0.5, Math.PI * 0.5); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,250,225,0.55)'; ctx.fillRect(-12, -65, 2.5, 18);
+      ctx.fillStyle = '#fff6d0';
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 2.6 : 6;
+        ctx.lineTo(Math.cos(a) * r, -52 + Math.sin(a) * r);
+      }
+      ctx.closePath(); ctx.fill();
     } else {
       ctx.fillStyle = '#2a1424'; ctx.fillRect(-14, -10, 28, 10);
       const g = ctx.createRadialGradient(-6, -50, 2, 0, -40, 26);

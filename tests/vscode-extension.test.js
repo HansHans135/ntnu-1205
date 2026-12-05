@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { createEngine } from '../src/game/engine.js';
+import { LOOT } from '../src/services/loot.js';
 import { build, toCjs } from '../vscode-extension/build.mjs';
 
 const require = createRequire(import.meta.url);
@@ -269,7 +270,7 @@ test('擴充主程式：示範模式完整跑一場（側邊欄、狀態列、�
   wv.send({ type: 'ready' });
   const init = last(wv.sent, 'init');
   assert.equal(init.screen, 'lobby');
-  assert.equal(init.stats.lootTotal, 16);
+  assert.equal(init.stats.lootTotal, LOOT.length);
   assert.equal(init.audioOwner, true);
 
   wv.send({ type: 'start', minutes: 1, mode: 'demo' });

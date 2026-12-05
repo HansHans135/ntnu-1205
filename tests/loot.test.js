@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LOOT, RARITY, lootOdds, rollLoot, addLoot, lootById } from '../src/services/loot.js';
 
-const KINDS = ['vase', 'gem', 'crown', 'mask', 'egg', 'gold', 'jade', 'chip'];
+const KINDS = ['vase', 'gem', 'crown', 'mask', 'egg', 'gold', 'jade', 'chip', 'scroll', 'watch', 'cabbage', 'meat', 'trophy'];
 
 test('戰利品目錄：id 不重複、稀有度與形狀都認得、三種稀有度都有', () => {
   assert.equal(new Set(LOOT.map(l => l.id)).size, LOOT.length);
@@ -51,4 +51,15 @@ test('收藏：第一次拿到算新收藏，之後累加數量、保留第一�
   r = addLoot(r.col, 'gold-bars', t2);
   assert.equal(r.isNew, false);
   assert.deepEqual(r.col['gold-bars'], { count: 2, first: t1.toISOString() });
+});
+
+test('新寶物：每種新形狀都有普通版和更稀有的版本，三種稀有度的數量', () => {
+  for (const kind of ['scroll', 'watch', 'cabbage', 'meat', 'trophy']) {
+    const list = LOOT.filter(l => l.kind === kind);
+    assert.ok(list.some(l => l.rarity === 'common'), `${kind} 有普通版`);
+    assert.ok(list.some(l => l.rarity !== 'common'), `${kind} 有稀有或傳說版`);
+  }
+  const count = r => LOOT.filter(l => l.rarity === r).length;
+  assert.deepEqual([count('common'), count('rare'), count('legendary')], [14, 10, 6]);
+  for (const id of ['jadeite-cabbage', 'meat-shaped-stone', 'hackathon-cup']) assert.equal(lootById(id).rarity, 'legendary', id);
 });
