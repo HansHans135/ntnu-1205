@@ -42,7 +42,18 @@ let vault = null;   // 金庫密碼鎖小遊戲：{ lock, resolve, ending }
 const canvas = $('#scene');
 const renderer = createRenderer(canvas);
 renderer.resize();
-addEventListener('resize', () => renderer.resize());
+// 手機轉向、網址列收合、LINE/IG 內建瀏覽器時 window resize 可能太早觸發或根本不觸發，
+// canvas 像素尺寸沒跟上就會被 CSS 拉伸變形，所以直接觀察 canvas 本身的尺寸
+let resizeQueued = false;
+const queueResize = () => {
+  if (resizeQueued) return;
+  resizeQueued = true;
+  requestAnimationFrame(() => { resizeQueued = false; renderer.resize(); });
+};
+if ('ResizeObserver' in window) new ResizeObserver(queueResize).observe(canvas);
+addEventListener('resize', queueResize);
+addEventListener('orientationchange', () => setTimeout(queueResize, 300));
+window.visualViewport?.addEventListener('resize', queueResize);
 renderer.onLightning(() => sfx.thunder());
 renderer.setSkin(skinLook(loadShop().equipped));
 renderer.setMap(mapTheme(loadShop().map));
