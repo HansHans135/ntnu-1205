@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEngine, computeCoins, flowThreshold, AWAY_GRACE, GUARD_ALERT, GUARD_GAP, MAX_GUARDS, FLOW_SEC } from '../src/game/engine.js';
+import { createEngine, computeCoins, flowThreshold, AWAY_GRACE, GUARD_ALERT, GUARD_GAP, MAX_GUARDS, FLOW_SEC, KEY_AUTO_AT } from '../src/game/engine.js';
 
 const run = (eng, sec, signals = {}, step = 0.1) => {
   for (let t = 0; t < sec - 1e-9; t += step) eng.tick(step, signals);
@@ -65,15 +65,29 @@ test('離開座位有寬限期，超過才加懷疑度，寬限期內不算專�
   assert.ok(e.state.suspicion > 0);
 });
 
-test('commit 換開鎖器，使用後懷疑度 −40', () => {
-  const e = createEngine({ goalSec: 600, random: () => 1 });
-  assert.equal(e.useLockpick(), false);
+test('商店開鎖器手動使用，懷疑度 −40', () => {
+  const e = createEngine({ goalSec: 600, random: () => 1, perks: { lockpicks: 1 } });
   run(e, 1.5, { phone: true });
-  e.addCommits(1);
   assert.equal(e.state.lockpicks, 1);
   assert.equal(e.useLockpick(), true);
+  assert.equal(e.useLockpick(), false);
   assert.ok(Math.abs(e.state.suspicion - (GUARD_ALERT + 24 * 1.25 * 1.5 - 40)) < 1e-6);
   assert.equal(e.state.phase, 'sneak');
+});
+
+test('commit 換成隱藏鑰匙，不給手動開鎖器；快被抓時自動用掉', () => {
+  const e = createEngine({ goalSec: 600, random: () => 1 });
+  e.addCommits(1);
+  assert.equal(e.state.lockpicks, 0);
+  assert.equal(e.state.keys, 1);
+  const auto = [];
+  e.on((t, d) => t === 'key-auto' && auto.push(d));
+  run(e, 3.5, { phone: true });
+  assert.equal(auto.length, 1);
+  assert.equal(e.state.keysUsed, 1);
+  assert.equal(e.state.keys, 0);
+  assert.equal(e.state.caught, 0);
+  assert.ok(e.state.suspicion < KEY_AUTO_AT);
 });
 
 test('每次開始分心多一位警衛、懷疑度跳一下；持續分心或短暫閃爍不重複加', () => {
@@ -140,7 +154,7 @@ test('commit 有機率打暈多出來的警衛，原本那位不會被打暈', (
   e.addCommits(5);
   assert.equal(e.state.guards, 1);
   assert.equal(e.state.guardsKnocked, 2);
-  assert.equal(e.state.lockpicks, 6);
+  assert.equal(e.state.keys, 6);
   assert.deepEqual(commits.map(d => d.knocked), [0, 2]);
 });
 

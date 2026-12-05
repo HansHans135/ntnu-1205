@@ -14,6 +14,8 @@ export const HIDE_AT = 50;
 export const UNHIDE_AT = 40;
 export const CAUGHT_AT = 100;
 export const LOCKPICK_RELIEF = 40;
+// commit 鑰匙（背景偵測、不打斷專注）：懷疑度衝到這裡時自動用掉一把，替你擋下被抓
+export const KEY_AUTO_AT = 90;
 export const ALARM_SECONDS = 3;
 
 // 警衛人數：每次開始分心就多一位（懷疑度同時跳一下），人越多懷疑度漲越快；commit 有機率打暈一位
@@ -52,6 +54,8 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     decoys: perks.decoys || 0,            // 替身玩偶：被抓時代替小偷，不退進度、不算被抓
     decoysUsed: 0,
     commits: 0,
+    keys: 0,         // commit 換來的鑰匙：不顯示、不用按，快被抓時自動用掉（休息時才揭曉）
+    keysUsed: 0,
     guards: 1,
     maxGuards: 1,
     guardsAdded: 0,
@@ -136,6 +140,14 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     }
     s.maxSuspicion = Math.max(s.maxSuspicion, s.suspicion);
 
+    // commit 鑰匙：快被抓時自動引開警衛。這時玩家本來就在分心，所以不會打斷專注
+    if (s.suspicion >= KEY_AUTO_AT && s.keys > 0) {
+      s.keys -= 1;
+      s.keysUsed += 1;
+      s.suspicion = Math.max(0, s.suspicion - LOCKPICK_RELIEF);
+      emit('key-auto', { left: s.keys });
+    }
+
     if (s.suspicion >= CAUGHT_AT) {
       catchThief();
     } else if (s.phase === 'sneak' && s.suspicion >= HIDE_AT) {
@@ -192,10 +204,11 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     return true;
   }
 
+  // commit：背景安靜地換成鑰匙（自動使用），不再發開鎖器、不跳字幕，獎勵留到休息時揭曉
   function addCommits(n = 1) {
     if (s.finished || n <= 0) return;
     s.commits += n;
-    s.lockpicks += n;
+    s.keys += n;
     // 每個 commit 各擲一次，打暈多出來的警衛
     let knocked = 0;
     for (let i = 0; i < n && s.guards > 1; i++) {
