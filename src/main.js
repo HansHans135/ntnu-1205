@@ -856,9 +856,12 @@ async function endHeist(success) {
   s.stageBonus = career.stageReward;
   s.coins += career.stageReward;
   const { streakUp, stats } = recordSession({ ...s });
-  const unlocked = unlockAchievements({ s: { ...s }, stats, posters: await countPosters(), hour: new Date().getHours() });
+  const when = new Date();
+  const unlocked = unlockAchievements({
+    s: { ...s }, stats, posters: await countPosters(), hour: when.getHours(), day: when.getDay(), carried, shop: loadShop(),
+  });
   // 跟 commit 有關的成就也留到休息時才揭曉
-  const LATER = ['coder', 'knockout'];
+  const LATER = ['coder', 'commit-5', 'knockout'];
   const achievements = unlocked.filter(a => !LATER.includes(a.id));
   stashReveal({
     commits: s.commits, keysUsed: s.keysUsed, knocked: s.guardsKnocked, commitCoins: s.commits * 15,
@@ -1369,6 +1372,7 @@ function shopBuy(id) {
   renderer.setMap(mapTheme(r.shop.map));
   renderShop();
   refreshTitleStats();
+  announce(unlockAchievements({ shop: r.shop })); // 散財童子：買下去的當下就解鎖
 }
 
 function shopEquip(id) {

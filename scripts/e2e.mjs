@@ -203,6 +203,8 @@ try {
   check(await page.isVisible('#screen-archive[data-active]'), '打開檔案室');
   const unlocked = await page.$$eval('.achv:not(.locked)', els => els.length);
   check(unlocked >= 1, `成就頁顯示已解鎖的成就（${unlocked} 個）`);
+  const achvTotal = Number((await page.textContent('#tab-achv-count')).split('/')[1]);
+  check(achvTotal >= 36 && (await page.$$eval('.achv', els => els.length)) === achvTotal, `成就頁列出全部 ${achvTotal} 個成就`);
   await page.screenshot({ path: `${OUT}/08a-archive-achv.png` });
   await page.click('[data-tab=posters]');
   await sleep(300);
@@ -290,6 +292,8 @@ try {
   check((await page.textContent('#res-title')) === '行動中止', '撤退後顯示行動中止');
   const resItems = await page.textContent('#res-items');
   check(resItems.includes('EX咖哩棒（打暈 2 位警衛）') && resItems.includes('半糖少冰珍奶（擋下 1 位增援）') && resItems.includes('沒用到：備用開鎖器'), `結算列出道具：${resItems}`);
+  const resAchv = (await page.textContent('#res-achv')).replace(/\s+/g, ' ').trim();
+  check(resAchv.includes('咖哩之王') && resAchv.includes('半糖少冰'), `道具成就在結算解鎖（${resAchv}）`);
   await page.screenshot({ path: `${OUT}/08e-result-items.png` });
   await page.close();
 
