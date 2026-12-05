@@ -7,6 +7,7 @@ const CEIL = 64;
 const START_X = 220;
 const VAULT_X = 4700;          // 金庫牆左緣
 const END_X = VAULT_X - 150;   // 進度 100% 時小偷站的位置
+const DOOR_X = VAULT_X - 40;   // 警衛最遠只走到金庫門口
 const WALL_PARALLAX = 0.82;
 const SKY_PARALLAX = 0.12;
 const FG_PARALLAX = 1.45;
@@ -1143,20 +1144,23 @@ export function createRenderer(canvas) {
       gTarget = alertX;
     } else {
       if (st.guardWait > 0) st.guardWait -= dt;
-      gTarget = anchor + st.guardDir * 170;
+      gTarget = Math.min(anchor + st.guardDir * 170, DOOR_X);
       if (Math.abs(gTarget - st.guardX) < 2 && st.guardWait <= 0) { st.guardDir *= -1; st.guardWait = 1.6 + Math.random() * 1.4; }
       if (st.guardWait > 0) gTarget = st.guardX;
     }
+    gTarget = Math.min(gTarget, DOOR_X);
     const gDiff = gTarget - st.guardX;
     const gMove = clamp(gDiff, -(alert ? 70 : 42) * dt, (alert ? 70 : 42) * dt);
     st.guardX += gMove;
-    // 跟得太遠（例如小偷剛走完一大段）就直接拉回巡邏範圍
+    // 跟得太遠（例如小偷剛走完一大段）就直接拉回巡邏範圍；快到金庫時最遠只到門口，不會走進牆裡
     if (st.guardX < st.thiefX + minGap - 20) st.guardX = st.thiefX + minGap - 20;
+    st.guardX = Math.min(st.guardX, DOOR_X);
     st.guardWalk = lerp(st.guardWalk, Math.abs(gMove) > 0.01 ? 1 : 0, 1 - Math.exp(-dt * 6));
     st.guardPhase += Math.abs(gMove) * 0.119;
     if (alert) st.guardFacing = -1;
     else if (Math.abs(gMove) > 0.01) st.guardFacing = gMove > 0 ? 1 : -1;
-    const endFade = mode === 'game' || mode === 'result' ? clamp(((g.progress || 0) - 0.82) / 0.1, 0, 1) : 0;
+    // 警衛一路守到最後：只有成功開金庫（專注達標）之後才退場
+    const endFade = (mode === 'game' || mode === 'result') && g.success ? 1 : 0;
     st.guardAlpha = lerp(st.guardAlpha, 1 - endFade, 1 - Math.exp(-dt * 3));
 
     // 多出來的警衛：在主警衛附近錯開巡邏，起疑時一起圍過來；被打暈的倒地後淡出
@@ -1169,12 +1173,13 @@ export function createRenderer(canvas) {
         e.alpha = Math.min(e.alpha, clamp(1 - (e.koT - 1.6) / 0.8, 0, 1));
         continue;
       }
+      const doorE = DOOR_X - 26 * (e.slot + 1);
       let t;
       if (alert) {
-        t = alertX + 70 + e.slot * 60;
+        t = Math.min(alertX + 70 + e.slot * 60, doorE);
       } else {
         if (e.wait > 0) e.wait -= dt;
-        t = anchor + EXTRA_SLOTS[e.slot % EXTRA_SLOTS.length] + e.dir * 110;
+        t = Math.min(anchor + EXTRA_SLOTS[e.slot % EXTRA_SLOTS.length] + e.dir * 110, doorE);
         if (Math.abs(t - e.x) < 2 && e.wait <= 0) { e.dir *= -1; e.wait = 1.2 + Math.random() * 2; }
         if (e.wait > 0) t = e.x;
       }
@@ -1183,6 +1188,7 @@ export function createRenderer(canvas) {
       const m = clamp(d, -v * dt, v * dt);
       e.x += m;
       if (e.x < st.thiefX + minGap - 20) e.x = st.thiefX + minGap - 20;
+      e.x = Math.min(e.x, doorE); // 在金庫門口排開，不疊在主警衛身上
       e.walk = lerp(e.walk, Math.abs(m) > 0.01 ? 1 : 0, 1 - Math.exp(-dt * 6));
       e.phase += Math.abs(m) * 0.119;
       if (alert) e.facing = -1;
