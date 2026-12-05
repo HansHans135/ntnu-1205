@@ -8,6 +8,7 @@ import { createPhoneSensor } from './sensors/phone.js';
 import { loadStats, recordSession, currentStreak } from './services/storage.js';
 import { SKINS, ITEMS, loadShop, saveShop, balance, buy, equip, takeLoadout, skinLook } from './services/shop.js';
 import { MAPS, mapTheme } from './game/maps.js';
+import { LOOT, RARITY, rollLoot, addLoot, loadLoot, saveLoot } from './services/loot.js';
 import { reportPayload, fetchReport } from './services/report.js';
 import { startCommitWatcher } from './services/github.js';
 import { fetchWanted, posterContext, stampArrest } from './services/wanted.js';
@@ -563,7 +564,15 @@ async function endHeist(success) {
   if (lock) engine.addVaultBonus(lock.bonus, lock.perfect);
   const { streakUp, stats } = recordSession({ ...s });
   const achievements = unlockAchievements({ s: { ...s }, stats, posters: await countPosters(), hour: new Date().getHours() });
-  result = { payload: reportPayload(s), streakUp, stats, achievements, lock };
+  // 打開金庫就抽一件戰利品，收進檔案室的收藏櫃
+  let loot = null;
+  if (success) {
+    const item = rollLoot({ focusSec: s.focusSec, caught: s.caught });
+    const r = addLoot(loadLoot(), item.id);
+    saveLoot(r.col);
+    loot = { item, isNew: r.isNew };
+  }
+  result = { payload: reportPayload(s), streakUp, stats, achievements, lock, loot };
   if (screen !== 'game') return;
   music.setTension(0);
   music.setFlow(false);
@@ -748,7 +757,54 @@ function openArchive(tab = archiveTab) {
   for (const b of $$('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   for (const el of $$('[data-panel]')) el.hidden = el.dataset.panel !== tab;
   renderAchievements();
+  renderLoot();
   listPosters().then(renderPosters);
+}
+
+// ── 戰利品：結算顯示、收藏櫃 ──
+// 預覽圖共用一個離屏 renderer 畫好再貼上；同形狀的寶物用 CSS 濾鏡換顏色
+const lootCanvas = document.createElement('canvas');
+lootCanvas.width = lootCanvas.height = 200;
+const lootRenderer = createRenderer(lootCanvas);
+function drawLootIcon(c, item, colored = true) {
+  lootRenderer.trophy(item.kind);
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  g.drawImage(lootCanvas, 0, 0, c.width, c.height);
+  c.style.filter = colored ? item.filter : '';
+}
+
+function showLoot(loot) {
+  const box = $('#res-loot');
+  box.hidden = !loot;
+  if (!loot) return;
+  const { item, isNew } = loot;
+  const rar = RARITY[item.rarity];
+  box.style.setProperty('--rar', rar.color);
+  $('#res-loot-name').textContent = item.name;
+  $('#res-loot-rarity').textContent = `${rar.name}${isNew ? '・新收藏' : ''}`;
+  $('#res-loot-desc').textContent = item.desc;
+  drawLootIcon($('#res-loot-icon'), item);
+}
+
+function renderLoot() {
+  const col = loadLoot();
+  $('#tab-loot-count').textContent = `${Object.keys(col).length}/${LOOT.length}`;
+  const grid = $('#loot-grid');
+  grid.innerHTML = '';
+  for (const item of LOOT) {
+    const got = col[item.id];
+    const rar = RARITY[item.rarity];
+    const card = document.createElement('div');
+    card.className = `loot-card${got ? '' : ' locked'}`;
+    card.style.setProperty('--rar', rar.color);
+    card.innerHTML = '<canvas width="160" height="160"></canvas><b></b><span class="rar mono"></span><p></p>';
+    card.querySelector('b').textContent = got ? item.name : '？？？';
+    card.querySelector('.rar').textContent = got ? `${rar.name} · ×${got.count}` : rar.name;
+    card.querySelector('p').textContent = got ? item.desc : '還沒偷到';
+    drawLootIcon(card.querySelector('canvas'), item, !!got);
+    grid.append(card);
+  }
 }
 
 function renderAchievements() {
@@ -908,6 +964,7 @@ function showResult(success) {
     s.flowSec >= 1 ? `心流 ${fmt(s.flowSec)}（金幣 +20%）` : '',
     result.streakUp ? `連續專注 ${result.stats.streak} 天` : '',
   ].filter(Boolean).join('　·　');
+  showLoot(result.loot);
   $('#res-achv').innerHTML = '';
   if (result.achievements.length) {
     appendAchievements(result.achievements);

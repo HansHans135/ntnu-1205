@@ -128,12 +128,17 @@
         <div class="tabs" role="tablist">
           <button role="tab" data-tab="achievements">成就<b class="mono" id="tab-achv-count"></b></button>
           <button role="tab" data-tab="posters">通緝令圖庫<b class="mono" id="tab-poster-count"></b></button>
+          <button role="tab" data-tab="loot">收藏櫃<b class="mono" id="tab-loot-count"></b></button>
         </div>
         <div class="archive-body">
           <div class="achv-grid" id="achv-grid" data-panel="achievements"></div>
           <div data-panel="posters">
             <div class="poster-grid" id="poster-grid"></div>
             <p class="empty" id="poster-empty">還沒有通緝令。用鏡頭模式並開啟「AI 通緝令」，行動結束時就會收進這裡。</p>
+          </div>
+          <div data-panel="loot">
+            <p class="loot-note">每次打開金庫都會抽一件戰利品。專心越久、整場零被抓，越容易開出稀有和傳說。</p>
+            <div class="loot-grid" id="loot-grid"></div>
           </div>
         </div>
       </div>
@@ -250,6 +255,15 @@
         </div>
         <p class="res-streak" id="res-streak"></p>
         <div class="res-achv" id="res-achv"></div>
+        <div class="res-loot" id="res-loot" hidden>
+          <canvas id="res-loot-icon" width="160" height="160"></canvas>
+          <div>
+            <span class="label">戰利品</span>
+            <b id="res-loot-name"></b>
+            <span class="rar mono" id="res-loot-rarity"></span>
+            <p id="res-loot-desc"></p>
+          </div>
+        </div>
         <div class="report-row">
           <article class="report">
             <header><span class="label">行動戰報</span><span class="badge mono" id="res-source"></span></header>

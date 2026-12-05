@@ -31,6 +31,9 @@ const C = {
   body: '#06080c',
 };
 
+// 文物的光暈顏色（展示台與戰利品預覽共用）
+const ART_HUE = { vase: '120,200,255', gem: '120,255,210', crown: C.gold, mask: '255,150,110', egg: '255,120,200', gold: C.gold, jade: '120,230,160', chip: '90,240,255' };
+
 // 可重現的亂數，讓場景每次長得一樣
 function rng(seed) {
   let s = seed >>> 0;
@@ -787,7 +790,7 @@ export function createRenderer(canvas) {
     const ay = top - 8;
     ctx.save();
     const glow = ctx.createRadialGradient(x, ay - 40, 2, x, ay - 40, 70);
-    const hue = { vase: '120,200,255', gem: '120,255,210', crown: C.gold, mask: '255,150,110', egg: '255,120,200', gold: C.gold, jade: '120,230,160', chip: '90,240,255' }[kind];
+    const hue = ART_HUE[kind] || C.gold;
     glow.addColorStop(0, `rgba(${hue},0.35)`);
     glow.addColorStop(1, `rgba(${hue},0)`);
     ctx.globalCompositeOperation = 'lighter';
@@ -1730,6 +1733,24 @@ export function createRenderer(canvas) {
       theme = t;
       st.lightning = 0;
       if (W > 1) buildSky();
+    },
+    // 戰利品預覽：只在這個 renderer 自己的 canvas 上畫一件文物（kind 見 src/services/loot.js）
+    trophy(kind) {
+      const w = canvas.width, h = canvas.height;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const k = h / 120;
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      const cx = w / k / 2, base = 100;
+      const hue = ART_HUE[kind] || C.gold;
+      const glow = ctx.createRadialGradient(cx, base - 40, 2, cx, base - 40, 60);
+      glow.addColorStop(0, `rgba(${hue},0.4)`);
+      glow.addColorStop(1, `rgba(${hue},0)`);
+      ctx.fillStyle = glow;
+      ctx.fillRect(cx - 70, base - 110, 140, 130);
+      ctx.fillStyle = '#20293a';
+      ctx.fillRect(cx - 32, base, 64, 6);
+      drawArtifact(kind, cx, base, hue);
     },
     // 換上商店買的外觀（look 見 src/services/shop.js）
     setSkin(look) { st.look = look || {}; },

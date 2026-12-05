@@ -122,6 +122,8 @@ try {
   check(stats.heists === 1 && stats.coins > 0 && stats.streak === 1, `戰績寫入 localStorage（金幣 ${stats.coins}）`);
   const achv = await page.textContent('#res-achv');
   check(achv.includes('初次得手'), `結算顯示解鎖的成就（${achv.replace(/\s+/g, ' ').trim()}）`);
+  const loot = await page.evaluate(() => ({ shown: !document.querySelector('#res-loot').hidden, name: document.querySelector('#res-loot-name').textContent, saved: Object.keys(JSON.parse(localStorage.getItem('focus-thief:loot') || '{}')).length }));
+  check(loot.shown && loot.name && loot.saved === 1, `打開金庫抽到戰利品（${loot.name}）`);
 
   await page.click('#screen-result [data-action=home]');
   await sleep(1500);
@@ -151,6 +153,10 @@ try {
   check(await page.$$eval('.poster-card', els => els.length) === 1, '圖庫列出存好的海報');
   check((await page.textContent('.poster-card span')).includes('<b>測試代號</b>'), '海報代號用純文字顯示');
   await page.screenshot({ path: `${OUT}/08b-archive-posters.png` });
+  await page.click('[data-tab=loot]');
+  await sleep(300);
+  check(await page.$$eval('.loot-card:not(.locked)', els => els.length) === 1 && (await page.textContent('#tab-loot-count')).startsWith('1/'), '收藏櫃列出抽到的戰利品');
+  await page.click('[data-tab=posters]');
   await page.click('.poster-card');
   await sleep(300);
   check(await page.isVisible('#poster-view') && await page.isVisible('#poster-delete'), '從圖庫打開海報，可以刪除');
