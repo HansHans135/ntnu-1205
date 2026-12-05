@@ -14,7 +14,7 @@ const PATTERNS = [
 const BAD_FILE = /(^|\/)\.env(\.(?!example$)[^/]*)?$|\.(pem|key)$/;
 
 const all = process.argv.includes('--all');
-const files = execSync(all ? 'git ls-files' : 'git diff --cached --name-only --diff-filter=ACM', { encoding: 'utf8' })
+const files = execSync(all ? 'git -c core.quotePath=false ls-files' : 'git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM', { encoding: 'utf8' })
   .split('\n').filter(Boolean);
 
 const problems = [];
