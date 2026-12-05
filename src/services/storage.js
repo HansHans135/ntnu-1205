@@ -3,7 +3,7 @@
 const KEY = 'focus-thief:v1';
 const MIN_FOCUS_FOR_STREAK = 60; // 至少專注 1 分鐘才算當天有打卡
 
-const empty = () => ({ coins: 0, streak: 0, lastDay: null, heists: 0, totalFocusSec: 0, sessions: [] });
+const empty = () => ({ coins: 0, streak: 0, lastDay: null, heists: 0, totalFocusSec: 0, knockedTotal: 0, sessions: [] });
 
 export function dayKey(d = new Date()) {
   const y = d.getFullYear(), m = String(d.getMonth() + 1).padStart(2, '0'), day = String(d.getDate()).padStart(2, '0');
@@ -28,6 +28,7 @@ export function recordSession(result, now = new Date()) {
   stats.coins += result.coins;
   stats.totalFocusSec += Math.round(result.focusSec);
   if (result.success) stats.heists += 1;
+  stats.knockedTotal += result.guardsKnocked || 0;
   let streakUp = false;
   const today = dayKey(now);
   if (result.focusSec >= MIN_FOCUS_FOR_STREAK && stats.lastDay !== today) {

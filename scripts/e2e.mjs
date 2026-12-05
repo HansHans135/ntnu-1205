@@ -16,6 +16,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let failed = false;
 const check = (cond, msg) => { console.log(`${cond ? '✔' : '✘'} ${msg}`); if (!cond) failed = true; };
 
+// 金庫密碼鎖：在頁面裡每一幀檢查，指針進到金色區域就送出按鍵（或點擊），回傳結果
+async function crackVault(page, via = 'key') {
+  await page.waitForSelector('#vault-game:not([hidden])', { timeout: 30000 });
+  return page.evaluate(via => new Promise(resolve => {
+    const step = () => {
+      const v = window.__ft.vault;
+      if (!v || v.state.done) return resolve(v ? { opened: v.opened, perfect: v.perfect, bonus: v.bonus } : null);
+      if (v.inZone()) {
+        if (via === 'key') window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+        else document.querySelector('#vault-game').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      }
+      requestAnimationFrame(step);
+    };
+    step();
+  }), via);
+}
+
 async function open(viewport, query = '') {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
@@ -71,7 +88,20 @@ try {
 
   // 等到完成
   await page.waitForFunction(() => window.__ft.engine.state.finished, null, { timeout: 30000 });
-  check(await page.evaluate(() => window.__ft.engine.state.success), '累積專注達標，打開金庫');
+  check(await page.evaluate(() => window.__ft.engine.state.success), '累積專注達標');
+  // 金庫密碼鎖：先故意按錯一次（指針不在區域時點擊），再全部對準
+  await page.waitForSelector('#vault-game:not([hidden])', { timeout: 5000 });
+  check(await page.evaluate(() => !window.__ft.vault.inZone()), '密碼鎖一開始指針不在金色區域');
+  await page.click('#vault-game');
+  check(await page.evaluate(() => window.__ft.vault.state.misses === 1), '密碼鎖沒對準算失手');
+  await sleep(700);
+  await page.screenshot({ path: `${OUT}/06a-vault-lock.png` });
+  const coinsBefore = await page.evaluate(() => window.__ft.engine.state.coins);
+  const lock = await crackVault(page);
+  check(lock?.opened && !lock.perfect && lock.bonus === 20, `密碼鎖解開（獎勵 ${lock?.bonus}，失手過不算完美）`);
+  await sleep(1300);
+  check(await page.evaluate(b => window.__ft.engine.state.coins, coinsBefore) === coinsBefore + 20, '密碼鎖獎勵加進這場金幣');
+  check(await page.isHidden('#vault-game'), '密碼鎖結束後關閉');
   await sleep(1400);
   await page.screenshot({ path: `${OUT}/06-vault.png` });
   await page.waitForSelector('#screen-result[data-active]', { timeout: 8000 });
@@ -82,10 +112,45 @@ try {
   check(report.length > 30, `戰報有內容（${await page.textContent('#res-source')}，${report.length} 字）`);
   const stats = await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:v1')));
   check(stats.heists === 1 && stats.coins > 0 && stats.streak === 1, `戰績寫入 localStorage（金幣 ${stats.coins}）`);
+  const achv = await page.textContent('#res-achv');
+  check(achv.includes('初次得手'), `結算顯示解鎖的成就（${achv.replace(/\s+/g, ' ').trim()}）`);
 
   await page.click('#screen-result [data-action=home]');
   await sleep(1500);
   check((await page.textContent('[data-stat=heists]')) === '1', '回首頁後顯示成功潛入次數');
+  check(/^[1-9]\d*\/\d+$/.test(await page.textContent('#archive-count')), '首頁檔案室顯示成就數');
+
+  // 檔案室：成就與通緝令圖庫
+  await page.click('[data-action=archive]');
+  await sleep(900);
+  check(await page.isVisible('#screen-archive[data-active]'), '打開檔案室');
+  const unlocked = await page.$$eval('.achv:not(.locked)', els => els.length);
+  check(unlocked >= 1, `成就頁顯示已解鎖的成就（${unlocked} 個）`);
+  await page.screenshot({ path: `${OUT}/08a-archive-achv.png` });
+  await page.click('[data-tab=posters]');
+  await sleep(300);
+  check(await page.isVisible('#poster-empty'), '圖庫沒有海報時顯示說明');
+  // 塞一張海報進圖庫（模擬鏡頭模式做好的通緝令）
+  await page.evaluate(async () => {
+    const { drawPoster } = await import('/src/services/wanted.js');
+    const { savePoster } = await import('/src/services/gallery.js');
+    const image = await drawPoster({ kind: 'wanted', stats: { success: true, focusSec: 1500, goalSec: 1500, caught: 1 }, crime: '專注過度', alias: '測試代號' });
+    await savePoster({ id: 'p-e2e', at: new Date().toISOString(), kind: 'wanted', image, alias: '<b>測試代號</b>', themeName: '經典西部', crime: '', source: 'template' });
+  });
+  await page.click('[data-tab=achievements]');
+  await page.click('[data-tab=posters]');
+  await sleep(500);
+  check(await page.$$eval('.poster-card', els => els.length) === 1, '圖庫列出存好的海報');
+  check((await page.textContent('.poster-card span')).includes('<b>測試代號</b>'), '海報代號用純文字顯示');
+  await page.screenshot({ path: `${OUT}/08b-archive-posters.png` });
+  await page.click('.poster-card');
+  await sleep(300);
+  check(await page.isVisible('#poster-view') && await page.isVisible('#poster-delete'), '從圖庫打開海報，可以刪除');
+  await page.click('[data-action=poster-delete]');
+  await sleep(500);
+  check(await page.isHidden('#poster-view') && await page.$$eval('.poster-card', els => els.length) === 0, '刪除後圖庫清空');
+  await page.click('#screen-archive [data-action=home]');
+  await sleep(900);
 
   // 撤退流程
   await page.click('[data-action=briefing]');
@@ -156,7 +221,12 @@ try {
   const noScroll = await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
   check(noScroll, '手機版沒有水平捲動');
   await m.click('[data-signal=noise]');
-  await m.waitForSelector('#screen-result[data-active]', { timeout: 40000 });
+  await m.waitForFunction(() => window.__ft.engine.state.finished, null, { timeout: 40000 });
+  await sleep(600);
+  await m.screenshot({ path: `${OUT}/12b-m-vault.png` });
+  const mlock = await crackVault(m, 'tap');
+  check(mlock?.opened && mlock.perfect, `手機版點擊轉開密碼鎖（獎勵 ${mlock?.bonus}）`);
+  await m.waitForSelector('#screen-result[data-active]', { timeout: 10000 });
   await sleep(5000);
   await m.screenshot({ path: `${OUT}/13-m-result.png` });
   await m.close();

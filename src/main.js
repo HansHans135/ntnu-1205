@@ -1,5 +1,6 @@
 import { createEngine, SIGNAL_LABELS, computeCoins } from './game/engine.js';
 import { createRenderer } from './game/render.js';
+import { createVaultLock, TIME_LIMIT as VAULT_TIME } from './game/vault.js';
 import { music, sfx } from './audio/music.js';
 import { createCameraSensor } from './sensors/camera.js';
 import { createMicSensor } from './sensors/mic.js';
@@ -8,6 +9,8 @@ import { loadStats, recordSession, currentStreak } from './services/storage.js';
 import { reportPayload, fetchReport } from './services/report.js';
 import { startCommitWatcher } from './services/github.js';
 import { fetchWanted, posterContext, stampArrest } from './services/wanted.js';
+import { savePoster, listPosters, deletePoster, countPosters } from './services/gallery.js';
+import { ACHIEVEMENTS, loadAchievements, unlockAchievements } from './services/achievements.js';
 import QRCode from 'qrcode';
 
 const $ = sel => document.querySelector(sel);
@@ -30,7 +33,9 @@ let result = null;
 let typing = 0;
 let subtitleTimer = 0;
 let snaps = null;   // 鏡頭模式的隨機截圖（專注／抬頭），感測器關掉後還要用
-let poster = null;  // 通緝令／逮捕通知單：{ kind, status, result }
+let poster = null;  // 通緝令／逮捕通知單：{ id, at, kind, status, result }
+let viewing = null; // 全螢幕檢視中的海報：{ id?, kind, image }
+let vault = null;   // 金庫密碼鎖小遊戲：{ lock, resolve, ending }
 
 const canvas = $('#scene');
 const renderer = createRenderer(canvas);
@@ -58,6 +63,7 @@ function refreshTitleStats() {
   $('[data-stat=streak]').textContent = `${currentStreak(s)} 天`;
   $('[data-stat=heists]').textContent = s.heists;
   $('[data-stat=focus]').textContent = `${Math.floor(s.totalFocusSec / 60)} 分`;
+  $('#archive-count').textContent = `${Object.keys(loadAchievements()).length}/${ACHIEVEMENTS.length}`;
 }
 
 // ── 簡報設定 ──
@@ -216,7 +222,7 @@ function begin(mode) {
   }
   lastLogic = performance.now();
   logicTimer = setInterval(logicTick, 100);
-  window.__ft = { engine, renderer, demoSignals, get poster() { return poster; } };
+  window.__ft = { engine, renderer, demoSignals, get poster() { return poster; }, get vault() { return vault?.lock; } };
 }
 
 function setupHud(mode) {
@@ -278,7 +284,8 @@ function checkWanted() {
 function makePoster(kind) {
   const s = engine.state;
   const stats = { ...reportPayload(s), coins: s.finished ? s.coins : computeCoins({ ...s, success: false }) };
-  const p = { kind, status: 'pending', result: null };
+  const now = new Date();
+  const p = { id: `p${now.getTime()}`, at: now.toISOString(), kind, status: 'pending', result: null };
   poster = p;
   if (sensors.camera) sensors.camera.snapping = false; // 通緝令已經在做，不用再截圖、跑臉部模型
   const context = posterContext(currentStreak(loadStats()));
@@ -292,6 +299,7 @@ function finishPoster(p, job) {
     p.status = 'done';
     p.result = r;
     syncPoster();
+    keepPoster(p);
   });
   syncPoster();
 }
@@ -302,6 +310,17 @@ function arrestPoster() {
   p.kind = 'arrest';
   p.status = 'pending';
   finishPoster(p, p.job.then(async r => ({ ...r, image: await stampArrest(r.image) })));
+}
+
+// 做好的海報收進圖庫；撤退蓋章後用同一個 id 覆蓋
+function keepPoster(p) {
+  const r = p.result;
+  savePoster({
+    id: p.id, at: p.at, kind: p.kind, image: r.image, source: r.source,
+    alias: r.alias || '', themeName: r.profile?.themeName || '', crime: r.crime || '',
+  }).then(async ok => {
+    if (ok) announce(unlockAchievements({ posters: await countPosters() }));
+  });
 }
 
 const POSTER_LABEL = { wanted: '通緝令', arrest: '逮捕通知單' };
@@ -323,22 +342,29 @@ function syncPoster() {
 
 function openPoster() {
   if (poster?.status !== 'done') return;
-  const { image } = poster.result;
+  openPosterView({ kind: poster.kind, image: poster.result.image });
+}
+
+// fromGallery：從圖庫打開的才有「刪除」
+function openPosterView(entry, fromGallery = false) {
+  viewing = entry;
+  const { image } = entry;
   $('#poster-view-img').src = image;
   const a = $('#poster-download');
   a.href = image;
-  a.download = `focus-thief-${poster.kind}.${image.startsWith('data:image/png') ? 'png' : 'jpg'}`;
+  a.download = `focus-thief-${entry.kind}.${image.startsWith('data:image/png') ? 'png' : 'jpg'}`;
   $('#poster-share').hidden = !navigator.canShare;
+  $('#poster-delete').hidden = !fromGallery;
   $('#poster-view').hidden = false;
 }
 
 // 手機上用系統分享，可以直接丟到 IG 限時動態
 async function sharePoster() {
-  const { image } = poster?.result || {};
+  const { image, kind } = viewing || {};
   if (!image) return;
   try {
     const blob = await (await fetch(image)).blob();
-    const file = new File([blob], `focus-thief-${poster.kind}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, { type: blob.type });
+    const file = new File([blob], `focus-thief-${kind}.${blob.type === 'image/png' ? 'png' : 'jpg'}`, { type: blob.type });
     if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: '專注小偷' });
   } catch { /* 使用者取消分享 */ }
 }
@@ -500,8 +526,13 @@ async function endHeist(success) {
     if (!poster) makePoster(success ? 'wanted' : 'arrest');
     else if (!success) arrestPoster();
   }
+  // 成功的話先玩金庫密碼鎖，獎勵金幣算進這場再存戰績；中途回首頁也照樣存
+  const lock = success ? await playVault() : null;
+  if (lock) engine.addVaultBonus(lock.bonus, lock.perfect);
   const { streakUp, stats } = recordSession({ ...s });
-  result = { payload: reportPayload(s), streakUp, stats };
+  const achievements = unlockAchievements({ s: { ...s }, stats, posters: await countPosters(), hour: new Date().getHours() });
+  result = { payload: reportPayload(s), streakUp, stats, achievements, lock };
+  if (screen !== 'game') return;
   music.setTension(0);
   if (success) {
     renderer.vaultOpened();
@@ -510,6 +541,217 @@ async function endHeist(success) {
   await wait(success ? 2400 : 600);
   if (screen !== 'game') return;
   showResult(success);
+}
+
+// ── 金庫密碼鎖小遊戲 ──
+const dialCanvas = $('#vault-dial');
+const dialCtx = dialCanvas.getContext('2d');
+
+function playVault() {
+  return new Promise(resolve => {
+    vault = { lock: createVaultLock(), resolve, ending: false };
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    dialCanvas.width = dialCanvas.height = Math.round(300 * dpr);
+    vaultHint(isTouch ? '指針進到金色區域時，點一下' : '指針進到金色區域時，按<kbd>空白鍵</kbd>或點一下');
+    $('#subtitle').classList.remove('show');
+    $('#screen-game').classList.add('vaulting');
+    $('#vault-game').hidden = false;
+    music.setTension(0.3);
+  });
+}
+
+function vaultHint(html, tone = '') {
+  const p = $('#vault-hint');
+  p.className = tone;
+  p.innerHTML = html;
+}
+
+function pressVault() {
+  if (!vault || vault.ending) return;
+  const { lock } = vault;
+  const r = lock.press();
+  const s = lock.state;
+  if (r === 'hit' || r === 'open') {
+    sfx.tumbler(s.index - 1);
+    navigator.vibrate?.(30);
+  }
+  if (r === 'hit') vaultHint(`解開第 ${s.index} 道鎖，換方向轉`, 'good');
+  if (r === 'miss') {
+    sfx.miss();
+    navigator.vibrate?.([20, 40, 20]);
+    vaultHint('沒對準，金色區域變寬了', 'bad');
+    const el = $('#vault-game');
+    el.classList.remove('shake');
+    void el.offsetWidth; // 重新觸發動畫
+    el.classList.add('shake');
+  }
+  if (r === 'open') endVault();
+}
+
+function endVault() {
+  const v = vault;
+  v.ending = true;
+  const { lock } = v;
+  vaultHint(lock.opened
+    ? `金庫解鎖！獎勵 +${lock.bonus} 金幣${lock.perfect ? '・完美' : ''}`
+    : `時間到，小偷硬撬開了金庫。獎勵 +${lock.bonus} 金幣`, 'good');
+  setTimeout(() => {
+    if (vault !== v) return;
+    closeVault();
+    v.resolve(lock);
+  }, 1100);
+}
+
+function closeVault() {
+  vault = null;
+  $('#vault-game').hidden = true;
+  $('#screen-game').classList.remove('vaulting');
+}
+
+// 轉盤：0 度在正上方、順時針；金色區域是要對準的刻度
+function drawDial() {
+  const { lock } = vault;
+  const s = lock.state;
+  const g = dialCtx, W = dialCanvas.width;
+  const rad = a => (a - 90) * Math.PI / 180;
+  g.clearRect(0, 0, W, W);
+  g.save();
+  g.translate(W / 2, W / 2);
+  g.scale(W / 300, W / 300);
+  // 外圈
+  g.beginPath(); g.arc(0, 0, 140, 0, Math.PI * 2);
+  g.fillStyle = '#0b0e16'; g.fill();
+  g.strokeStyle = 'rgba(235,229,214,0.28)'; g.lineWidth = 1.5; g.stroke();
+  // 目標區域
+  const hot = lock.inZone();
+  g.beginPath();
+  g.arc(0, 0, 121, rad(s.target - s.width / 2), rad(s.target + s.width / 2));
+  g.strokeStyle = hot ? '#f1c46b' : 'rgba(217,164,65,0.55)';
+  g.lineWidth = 22;
+  g.shadowColor = 'rgba(241,196,107,0.8)';
+  g.shadowBlur = hot ? 18 : 0;
+  g.stroke();
+  g.shadowBlur = 0;
+  // 刻度
+  for (let i = 0; i < 60; i++) {
+    const a = rad(i * 6), long = i % 5 === 0;
+    g.beginPath();
+    g.moveTo(Math.cos(a) * (long ? 108 : 114), Math.sin(a) * (long ? 108 : 114));
+    g.lineTo(Math.cos(a) * 130, Math.sin(a) * 130);
+    g.strokeStyle = long ? 'rgba(235,229,214,0.7)' : 'rgba(235,229,214,0.3)';
+    g.lineWidth = long ? 2 : 1;
+    g.stroke();
+  }
+  // 中間的旋鈕
+  const knob = g.createRadialGradient(-20, -24, 6, 0, 0, 78);
+  knob.addColorStop(0, '#3a3f4b');
+  knob.addColorStop(1, '#12151d');
+  g.beginPath(); g.arc(0, 0, 78, 0, Math.PI * 2);
+  g.fillStyle = knob; g.fill();
+  g.strokeStyle = 'rgba(235,229,214,0.18)'; g.lineWidth = 1; g.stroke();
+  // 已解開的鎖
+  for (let i = 0; i < 3; i++) {
+    g.beginPath(); g.arc((i - 1) * 22, 34, 6, 0, Math.PI * 2);
+    g.fillStyle = i < s.index ? '#d9a441' : 'rgba(235,229,214,0.12)';
+    g.fill();
+  }
+  // 指針
+  const a = rad(s.angle);
+  g.beginPath();
+  g.moveTo(Math.cos(a) * -18, Math.sin(a) * -18);
+  g.lineTo(Math.cos(a) * 134, Math.sin(a) * 134);
+  g.strokeStyle = hot ? '#fff6dc' : '#ebe5d6';
+  g.lineWidth = 3;
+  g.lineCap = 'round';
+  g.stroke();
+  g.beginPath(); g.arc(0, 0, 9, 0, Math.PI * 2);
+  g.fillStyle = '#ebe5d6'; g.fill();
+  g.restore();
+  $('#vault-time').style.transform = `scaleX(${Math.max(0, 1 - s.elapsed / VAULT_TIME)})`;
+}
+
+// ── 成就 ──
+const toastQueue = [];
+function announce(list) {
+  if (!list.length) return;
+  if (screen === 'result') appendAchievements(list);
+  for (const a of list) toastQueue.push(a);
+  if (toastQueue.length === list.length) nextToast();
+}
+function nextToast() {
+  const a = toastQueue[0];
+  const el = $('#toast');
+  if (!a) return el.classList.remove('show');
+  sfx.achievement();
+  el.innerHTML = `<i class="badge-mark">${a.name[0]}</i><span><small>ACHIEVEMENT</small>${a.name}</span>`;
+  el.classList.add('show');
+  setTimeout(() => {
+    toastQueue.shift();
+    el.classList.remove('show');
+    setTimeout(nextToast, 400);
+  }, 2600);
+}
+function appendAchievements(list) {
+  const box = $('#res-achv');
+  for (const a of list) {
+    const span = document.createElement('span');
+    span.title = a.desc;
+    span.innerHTML = `<i class="badge-mark">${a.name[0]}</i>成就解鎖・${a.name}`;
+    box.append(span);
+  }
+}
+
+// ── 檔案室：成就與通緝令圖庫 ──
+let archiveTab = 'achievements';
+const fmtDate = iso => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+function openArchive(tab = archiveTab) {
+  archiveTab = tab;
+  $('#qr-panel').classList.remove('open');
+  show('archive');
+  for (const b of $$('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+  for (const el of $$('[data-panel]')) el.hidden = el.dataset.panel !== tab;
+  renderAchievements();
+  listPosters().then(renderPosters);
+}
+
+function renderAchievements() {
+  const got = loadAchievements();
+  $('#tab-achv-count').textContent = `${Object.keys(got).length}/${ACHIEVEMENTS.length}`;
+  $('#achv-grid').innerHTML = ACHIEVEMENTS.map(a => `
+    <div class="achv ${got[a.id] ? '' : 'locked'}">
+      <i class="badge-mark">${a.name[0]}</i>
+      <div><b>${a.name}</b><span>${a.desc}</span>${got[a.id] ? `<time>${fmtDate(got[a.id])}</time>` : ''}</div>
+    </div>`).join('');
+}
+
+function renderPosters(list) {
+  $('#tab-poster-count').textContent = String(list.length);
+  $('#poster-empty').hidden = list.length > 0;
+  const grid = $('#poster-grid');
+  grid.innerHTML = '';
+  for (const p of list) {
+    const b = document.createElement('button');
+    b.className = `poster-card ${p.kind}`;
+    b.innerHTML = '<img alt="" loading="lazy" /><b></b><span></span>';
+    b.querySelector('img').src = p.image;
+    // 代號、主題來自 AI，一律用 textContent
+    b.querySelector('b').textContent = `${POSTER_LABEL[p.kind] || '通緝令'}${p.themeName ? `・${p.themeName}` : ''}`;
+    b.querySelector('span').textContent = `${fmtDate(p.at)}${p.alias ? ` · ${p.alias}` : ''}`;
+    b.addEventListener('click', () => openPosterView(p, true));
+    grid.append(b);
+  }
+}
+
+async function removeViewing() {
+  if (!viewing?.id) return;
+  await deletePoster(viewing.id);
+  $('#poster-view').hidden = true;
+  viewing = null;
+  renderPosters(await listPosters());
 }
 
 function showResult(success) {
@@ -523,7 +765,15 @@ function showResult(success) {
   $('#res-caught').textContent = s.caught;
   $('#res-picks').textContent = `${s.lockpicksUsed}/${s.commits}`;
   $('#res-coins').textContent = `+${s.coins}`;
-  $('#res-streak').textContent = result.streakUp ? `連續專注 ${result.stats.streak} 天` : '';
+  $('#res-streak').textContent = [
+    result.lock ? `金庫密碼鎖 +${result.lock.bonus} 金幣${result.lock.perfect ? '（完美）' : ''}` : '',
+    result.streakUp ? `連續專注 ${result.stats.streak} 天` : '',
+  ].filter(Boolean).join('　·　');
+  $('#res-achv').innerHTML = '';
+  if (result.achievements.length) {
+    appendAchievements(result.achievements);
+    sfx.achievement();
+  }
   syncPoster();
   const p = $('#res-report');
   p.innerHTML = '<span class="caret"></span>';
@@ -569,6 +819,11 @@ function goHome() {
   stopCommits?.();
   stopSensors();
   if (engine && !engine.state.finished) engine.abort();
+  if (vault) {
+    const v = vault;
+    closeVault();
+    v.resolve(null);
+  }
   engine = null;
   poster = null;
   $('#poster-view').hidden = true;
@@ -596,6 +851,7 @@ function toggleQr() {
 // ── 按鈕與鍵盤 ──
 const actions = {
   briefing: () => { music.start(); $('#qr-panel').classList.remove('open'); syncBriefing(); show('briefing'); },
+  archive: () => openArchive(),
   home: goHome,
   start: () => startHeist(),
   abort: () => engine?.abort(),
@@ -606,6 +862,7 @@ const actions = {
   poster: openPoster,
   'poster-share': sharePoster,
   'poster-close': () => { $('#poster-view').hidden = true; },
+  'poster-delete': removeViewing,
   qr: toggleQr,
   mute: () => {
     prefs.muted = !prefs.muted;
@@ -621,6 +878,9 @@ document.addEventListener('click', e => {
   actions[b.dataset.action]?.();
 });
 
+$$('[data-tab]').forEach(b => b.addEventListener('click', () => { sfx.ui(); openArchive(b.dataset.tab); }));
+$('#vault-game').addEventListener('pointerdown', e => { e.preventDefault(); pressVault(); });
+
 // 示範模式：按鈕點一下切換，鍵盤按住生效
 $$('.demo-pad [data-signal]').forEach(b => b.addEventListener('click', () => {
   const k = b.dataset.signal;
@@ -630,12 +890,17 @@ const KEYMAP = { p: 'phone', a: 'away', n: 'noise', s: 'appSwitch' };
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.repeat) return;
   const k = e.key.toLowerCase();
+  if (vault && (k === ' ' || k === 'enter')) {
+    e.preventDefault();
+    return pressVault();
+  }
   if (screen === 'game' && engine) {
     if (KEYMAP[k] && engine.state.mode === 'demo') demoSignals[KEYMAP[k]] = true;
     if (k === 'l') engine.useLockpick();
     if (k === 'c' && engine.state.mode === 'demo') engine.addCommits(1);
   }
-  if (k === 'escape' && screen === 'briefing') goHome();
+  if (k === 'escape' && (screen === 'briefing' || screen === 'archive')) goHome();
+  if (k === 'escape' && !$('#poster-view').hidden) $('#poster-view').hidden = true;
 });
 addEventListener('keyup', e => {
   const k = e.key.toLowerCase();
@@ -668,7 +933,20 @@ function loop(now) {
     : screen === 'prep' ? { mode: 'game', progress: 0, suspicion: 0, phase: 'sneak' }
     : { mode: 'title', progress: 0, suspicion: 0, phase: 'sneak' };
   if (s?.finished && s.success) view.progress = 1;
+  // 玩密碼鎖時小偷停在金庫門前、門還關著
+  if (vault) Object.assign(view, { mode: 'game', phase: 'sneak', suspicion: 0 });
   renderer.frame(dt, view);
+  if (vault) {
+    if (screen !== 'game') {
+      const v = vault;
+      closeVault();
+      v.resolve(null);
+    } else {
+      vault.lock.update(dt);
+      if (vault.lock.state.done && !vault.ending) endVault();
+      if (vault) drawDial();
+    }
+  }
   if (screen === 'game' && engine && !s.finished) {
     updateHud();
     music.setTension(s.phase === 'alarm' ? 1 : s.suspicion / 100);

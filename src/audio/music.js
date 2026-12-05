@@ -303,6 +303,37 @@ export const sfx = {
       v.connect(vg).connect(sfxBus); send(vg, 0.9); v.start(tt); v.stop(tt + 2.8);
     });
   },
+  // 密碼鎖：解開一道鎖的「喀」，越後面音越高
+  tumbler(i = 0) {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const n = noise(); const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 3200; f.Q.value = 4;
+    const g = ctx.createGain(); env(g, t, 0.001, 0.5, 0.05);
+    n.connect(f).connect(g).connect(sfxBus); n.start(t); n.stop(t + 0.08);
+    const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = NOTE(76 + i * 4);
+    const og = ctx.createGain(); env(og, t + 0.03, 0.002, 0.14, 0.4);
+    o.connect(og).connect(sfxBus); send(og, 0.5); o.start(t + 0.03); o.stop(t + 0.5);
+  },
+  // 密碼鎖：沒對準，悶悶的金屬聲
+  miss() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator(); o.type = 'square';
+    o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.15);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700;
+    const g = ctx.createGain(); env(g, t, 0.002, 0.18, 0.18);
+    o.connect(f).connect(g).connect(sfxBus); o.start(t); o.stop(t + 0.22);
+  },
+  achievement() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    [79, 84, 88, 91].forEach((n, i) => {
+      const tt = t + i * 0.06;
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = NOTE(n);
+      const g = ctx.createGain(); env(g, tt, 0.003, 0.1, 1.1);
+      o.connect(g).connect(sfxBus); send(g, 0.8); o.start(tt); o.stop(tt + 1.2);
+    });
+  },
   thunder() {
     if (!ctx || !playing) return;
     const t = ctx.currentTime + 0.4;

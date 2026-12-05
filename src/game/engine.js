@@ -43,6 +43,7 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     lockpicksUsed: 0,
     commits: 0,
     guards: 1,
+    maxGuards: 1,
     guardsAdded: 0,
     guardsKnocked: 0,
     awaySec: 0,
@@ -130,6 +131,7 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     if (added) {
       s.guards += 1;
       s.guardsAdded += 1;
+      s.maxGuards = Math.max(s.maxGuards, s.guards);
     }
     s.suspicion = Math.min(CAUGHT_AT, s.suspicion + GUARD_ALERT);
     emit('guard', { guards: s.guards, added });
@@ -178,7 +180,16 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     s.success = success;
     s.phase = 'done';
     s.coins = computeCoins(s);
+    s.vaultBonus = 0;
     emit('finish', { success });
+  }
+
+  // 金庫密碼鎖小遊戲的獎勵：成功開金庫之後才有，直接加進這場的金幣
+  function addVaultBonus(n, perfect = false) {
+    if (!s.finished || !s.success) return;
+    s.vaultBonus = n;
+    s.vaultPerfect = perfect;
+    s.coins += n;
   }
 
   return {
@@ -186,13 +197,14 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     tick,
     useLockpick,
     addCommits,
+    addVaultBonus,
     abort: () => finish(false),
     on: fn => (listeners.add(fn), () => listeners.delete(fn)),
     get progress() { return s.goalSec > 0 ? s.focusSec / s.goalSec : 0; },
   };
 }
 
-// 金幣：每專注 1 分鐘 10 枚，成功 ×1.5，每 commit +15，每被抓一次 −5，最少 0。
+// 金幣：每專注 1 分鐘 10 枚，成功 ×1.5，每 commit +15，每被抓一次 −5，最少 0。金庫密碼鎖的獎勵另外加（addVaultBonus）。
 export function computeCoins({ focusSec, success, commits, caught }) {
   let coins = Math.floor(focusSec / 60 * 10);
   if (success) coins = Math.floor(coins * 1.5);
