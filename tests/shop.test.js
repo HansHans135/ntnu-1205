@@ -62,14 +62,12 @@ test('買外觀：扣可用金幣、直接換上；買過不能再買；錢不�
   assert.deepEqual(skinLook('nope'), SKINS[0].look);
 });
 
-test('五張新地圖：買了直接換上，可以切回美術館，主題欄位齊全', () => {
-  assert.equal(MAPS.length, 6);
+test('地圖：買了直接換上，可以切回美術館，主題欄位齊全（細的欄位檢查在 tests/maps.test.js）', () => {
+  assert.equal(MAPS.length, 13);
   const keys = Object.keys(MAPS[0].theme).sort();
   for (const m of MAPS) {
     assert.deepEqual(Object.keys(m.theme).sort(), keys, m.id);
     assert.equal(m.theme.artifacts.length, 5, m.id);
-    assert.ok(['arch', 'rect', 'round'].includes(m.theme.window), m.id);
-    assert.ok(['rain', 'snow', 'none'].includes(m.theme.weather), m.id);
   }
   let shop = normalize(null);
   const r = buy(shop, 1000, 'bank');

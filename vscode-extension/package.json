@@ -55,8 +55,8 @@
         "focusThief.map": {
           "type": "string",
           "default": "museum",
-          "enum": ["museum", "bank", "palace", "lab", "space", "chalet"],
-          "enumDescriptions": ["午夜美術館", "黃金銀行", "紫禁古宮", "霓虹實驗室", "軌道太空站", "雪山別墅"],
+          "enum": ["museum", "bank", "palace", "nightmarket", "lab", "skylantern", "maple", "aquarium", "space", "library", "sakura", "chalet", "volcano"],
+          "enumDescriptions": ["午夜美術館", "黃金銀行", "紫禁古宮", "夜市大街", "霓虹實驗室", "平溪天燈", "楓紅山寺", "深海水族館", "軌道太空站", "古堡圖書館", "櫻花古城", "雪山別墅", "火山秘密基地"],
           "description": "潛入的地圖（只換場景外觀）。"
         }
       }

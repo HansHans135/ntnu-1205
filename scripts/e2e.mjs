@@ -247,7 +247,9 @@ try {
   const skinTotal = Number((await page.textContent('#shop-skin-count')).split('/')[1]);
   check(skinTotal >= 16 && (await page.$$eval('#shop-skins .shop-card canvas', els => els.length)) === skinTotal, `外觀頁列出全部 ${skinTotal} 套外觀`);
   await page.click('[data-shop-tab=maps]');
-  await page.waitForFunction(() => document.querySelectorAll('#shop-maps img[src^="data:image"]').length === 6, null, { timeout: 15000 });
+  // 每張地圖都有縮圖（數量看商店上「x/總數」的總數）
+  await page.waitForFunction(() => document.querySelectorAll('#shop-maps img[src^="data:image"]').length === Number(document.querySelector('#shop-map-count').textContent.split('/')[1]), null, { timeout: 30000 });
+  check(Number((await page.textContent('#shop-map-count')).split('/')[1]) >= 13, `地圖頁列出全部地圖縮圖（${await page.textContent('#shop-map-count')}）`);
   await page.click('[data-buy=palace]');
   await page.click('[data-shop-tab=items]');
   await page.click('[data-buy=lockpick]');
