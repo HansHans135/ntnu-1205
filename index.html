@@ -20,7 +20,10 @@
     <section class="screen" id="screen-title" data-active>
       <header class="topbar">
         <span class="mono dim">CASE FILE Nº 1205 · NTNU</span>
-        <button class="icon-btn" data-action="mute" aria-label="切換聲音"><svg viewBox="0 0 24 24"><path class="snd-on" d="M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="snd-off" d="M4 9h4l5-4v14l-5-4H4zM16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button>
+        <span class="topbar-actions">
+          <button class="tut-open" data-action="tutorial"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.8 1c0 1.7-2.4 2.1-2.4 3.6M12 17.2v.1"/></svg>新手教學</button>
+          <button class="icon-btn" data-action="mute" aria-label="切換聲音"><svg viewBox="0 0 24 24"><path class="snd-on" d="M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="snd-off" d="M4 9h4l5-4v14l-5-4H4zM16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button>
+        </span>
       </header>
       <div class="title-block">
         <p class="eyebrow">一場不玩才會贏的潛入行動</p>
@@ -141,6 +144,36 @@
         <p class="privacy"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>鏡頭與麥克風只在你的瀏覽器裡即時分析，不錄影、不錄音。只有開啟 AI 通緝令時，會上傳最多兩張截圖。</p>
 
         <button class="btn primary wide" data-action="start">潛入<span class="arrow"></span></button>
+      </div>
+    </section>
+
+    <!-- 新手教學：背景是真的遊戲畫面照腳本演；看過或玩過就不會再自動跳出 -->
+    <section class="screen" id="screen-tutorial" aria-label="新手教學">
+      <button class="tut-skip" data-action="tutorial-skip">跳過教學<kbd>Esc</kbd></button>
+      <div class="tut-card" id="tut-card" aria-live="polite">
+        <div class="tut-head"><span class="mono" id="tut-count">01 / 06</span><span id="tut-eyebrow">基本規則</span></div>
+        <h2 id="tut-title"></h2>
+        <p id="tut-text"></p>
+        <p class="tut-tip" id="tut-tip"></p>
+        <button class="tut-hold" id="tut-hold" hidden><span>按住：假裝滑手機</span><kbd>P</kbd></button>
+      </div>
+      <div class="tut-bar">
+        <div class="tut-hud">
+          <div class="tut-focus">
+            <span class="label">累積專注</span>
+            <div class="route"><div class="route-fill" id="tut-route"></div><span class="vault-mark"></span></div>
+          </div>
+          <div class="tut-alert" id="tut-alert">
+            <div class="alert-head"><span class="label">警衛懷疑度</span><b class="mono" id="tut-susp">0</b></div>
+            <div class="meter" id="tut-meter"></div>
+            <div class="status" id="tut-status">潛行中</div>
+          </div>
+        </div>
+        <div class="tut-nav">
+          <div class="tut-dots" id="tut-dots"></div>
+          <button class="btn ghost" data-action="tutorial-prev" id="tut-prev">上一步</button>
+          <button class="btn primary" data-action="tutorial-next" id="tut-next">下一步<span class="arrow"></span></button>
+        </div>
       </div>
     </section>
 

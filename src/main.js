@@ -3,6 +3,7 @@ import { createRenderer } from './game/render.js';
 import { createVaultLock, TIME_LIMIT as VAULT_TIME } from './game/vault.js';
 import { music, sfx, restMusic } from './audio/music.js';
 import { createRestScene } from './game/rest.js';
+import { TUTORIAL, newSim, stepSim, tutorialScene, crossedCues, shouldShowTutorial, tutorialSeen, markTutorialSeen } from './game/tutorial.js';
 import { loadCareer, saveCareer, applySession, levelInfo, currentStage, stageChecks, allCleared, STAGES, CHAPTERS, chapterOf } from './services/career.js';
 import { createCameraSensor } from './sensors/camera.js';
 import { createMicSensor } from './sensors/mic.js';
@@ -1457,9 +1458,109 @@ function buildReveal(entries) {
   });
 }
 
+// ── 新手教學：背景用真的遊戲畫面照腳本演（腳本在 src/game/tutorial.js）──
+// 第一次按「開始行動」會先跳出來；看過（存在 localStorage）或已經玩過一場就直接進簡報。首頁「新手教學」可以重看。
+let tut = null;           // { i, t, prevT, sim, held, then, lastPhase, lit, played }
+let tutorialDone = false; // 存不進 localStorage（無痕）時，至少這次開著的期間不再跳
+const needsTutorial = () => shouldShowTutorial({ seen: tutorialDone || tutorialSeen(), sessions: loadStats().sessions.length });
+$('#tut-dots').innerHTML = TUTORIAL.map((_, i) => `<button data-step="${i}" aria-label="第 ${i + 1} 步"></button>`).join('');
+$('#tut-meter').innerHTML = '<i></i>'.repeat(20);
+
+function openTutorial(then = 'title') {
+  music.start();
+  $('#qr-panel').classList.remove('open');
+  tut = { i: 0, then };
+  show('tutorial');
+  goTutorial(0);
+}
+
+function goTutorial(i) {
+  const step = TUTORIAL[i];
+  Object.assign(tut, { i, t: 0, prevT: -1, sim: newSim(), held: false, lastPhase: 'sneak', lit: -1, played: new Set() });
+  renderer.reset();
+  music.setFlow(false);
+  const card = $('#tut-card');
+  card.classList.remove('swap');
+  void card.offsetWidth; // 重新觸發換頁動畫
+  card.classList.add('swap');
+  const pad = n => String(n).padStart(2, '0');
+  $('#tut-count').textContent = `${pad(i + 1)} / ${pad(TUTORIAL.length)}`;
+  $('#tut-eyebrow').textContent = step.eyebrow;
+  $('#tut-title').textContent = step.title;
+  $('#tut-text').textContent = step.text;
+  $('#tut-tip').textContent = step.tip;
+  $('#tut-hold').hidden = !step.hold;
+  $('#tut-prev').disabled = i === 0;
+  const last = i === TUTORIAL.length - 1;
+  $('#tut-next').innerHTML = `${last ? (tut.then === 'briefing' ? '開始第一次行動' : '開始行動') : '下一步'}<span class="arrow"></span>`;
+  $$('#tut-dots button').forEach((b, k) => { b.className = k === i ? 'on' : k < i ? 'done' : ''; });
+}
+
+function setTutorialHeld(v) {
+  if (!tut) return;
+  if (v) tut.sim = { ...tut.sim, touched: true };
+  tut.held = v;
+}
+
+function tutorialFx(fx) {
+  const first = !tut.played.has(fx);
+  tut.played.add(fx);
+  if (fx === 'caught') { renderer.caught(); if (first) sfx.alarm(); }
+  else if (fx === 'flow') { sfx.achievement(); music.setFlow(true); }
+  else if (fx === 'key') { renderer.lockpick(); sfx.lockpick(); }
+  else if (fx === 'vault') { renderer.vaultOpened(); sfx.vault(); }
+}
+
+// 每一幀：推進腳本、觸發特效、更新卡片下方的小 HUD，回傳給 renderer 的畫面狀態
+function tutorialFrame(dt) {
+  const step = TUTORIAL[tut.i];
+  tut.t += dt;
+  const t = step.loop ? tut.t % step.loop : tut.t;
+  if (step.hold) tut.sim = stepSim(tut.sim, dt, tut.held);
+  for (const fx of crossedCues(step, tut.prevT, t)) tutorialFx(fx);
+  tut.prevT = t;
+  const view = tutorialScene(step.id, t, tut.sim);
+  const alarm = view.phase === 'alarm', hide = view.phase === 'hide';
+  if (hide && tut.lastPhase === 'sneak') sfx.hide();
+  tut.lastPhase = view.phase;
+  put('#tut-route', 'width', `${(view.progress * 100).toFixed(1)}%`);
+  put('#tut-susp', 'text', String(Math.round(view.suspicion)));
+  const lit = Math.round(view.suspicion / 5);
+  if (tut.lit !== lit) {
+    tut.lit = lit;
+    $$('#tut-meter i').forEach((el, k) => { el.className = k < lit ? `on ${k >= 13 ? 'hot' : k >= 8 ? 'warn' : ''}` : ''; });
+  }
+  const tone = alarm ? 'hot' : hide ? 'warn' : view.flow ? 'flow' : '';
+  put('#tut-alert', 'class', `tut-alert ${tone}`);
+  put('#tut-status', 'class', `status ${tone}`);
+  put('#tut-status', 'text', view.mode === 'result' ? '金庫已開啟' : alarm ? '警報' : hide ? '躲藏中' : view.flow ? '心流中 · 金幣 +20%' : '潛行中');
+  if (step.hold) put('#tut-hold', 'class', `tut-hold${tut.sim.held ? ' on' : ''}`);
+  music.setTension(alarm ? 1 : view.suspicion / 100);
+  return view;
+}
+
+function closeTutorial(next) {
+  if (!tut) return;
+  tutorialDone = true;
+  markTutorialSeen();
+  tut = null;
+  music.setFlow(false);
+  music.setTension(0.05);
+  renderer.reset();
+  if (next === 'briefing') { syncBriefing(); show('briefing'); }
+  else { refreshTitleStats(); show('title'); }
+}
+
 // ── 按鈕與鍵盤 ──
 const actions = {
-  briefing: () => { music.start(); $('#qr-panel').classList.remove('open'); syncBriefing(); show('briefing'); },
+  briefing: () => {
+    if (needsTutorial()) return openTutorial('briefing');
+    music.start(); $('#qr-panel').classList.remove('open'); syncBriefing(); show('briefing');
+  },
+  tutorial: () => openTutorial('title'),
+  'tutorial-next': () => { if (tut) tut.i < TUTORIAL.length - 1 ? goTutorial(tut.i + 1) : closeTutorial('briefing'); },
+  'tutorial-prev': () => { if (tut && tut.i > 0) goTutorial(tut.i - 1); },
+  'tutorial-skip': () => closeTutorial(tut?.then),
   archive: () => openArchive(),
   shop: () => openShop(),
   home: goHome,
@@ -1500,6 +1601,15 @@ $('#screen-shop').addEventListener('click', e => {
   else shopEquip(b.dataset.equip);
 });
 $('#vault-game').addEventListener('pointerdown', e => { e.preventDefault(); pressVault(); });
+$('#tut-dots').addEventListener('click', e => {
+  const b = e.target.closest('[data-step]');
+  if (b && tut) { sfx.ui(); goTutorial(Number(b.dataset.step)); }
+});
+// 教學「按住假裝滑手機」：按住＝分心，放開＝專心
+const tutHold = $('#tut-hold');
+tutHold.addEventListener('pointerdown', e => { e.preventDefault(); tutHold.setPointerCapture?.(e.pointerId); setTutorialHeld(true); });
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) tutHold.addEventListener(ev, () => setTutorialHeld(false));
+tutHold.addEventListener('contextmenu', e => e.preventDefault());
 
 // 示範模式：按鈕點一下切換，鍵盤按住生效
 $$('.demo-pad [data-signal]').forEach(b => b.addEventListener('click', () => {
@@ -1510,6 +1620,13 @@ const KEYMAP = { p: 'phone', a: 'away', n: 'noise', s: 'appSwitch' };
 addEventListener('keydown', e => {
   if (e.target.tagName === 'INPUT' || e.repeat) return;
   const k = e.key.toLowerCase();
+  if (screen === 'tutorial' && tut) {
+    if (k === 'escape') actions['tutorial-skip']();
+    else if (k === 'arrowright' || (k === 'enter' && !e.target.closest?.('button'))) { e.preventDefault(); actions['tutorial-next'](); }
+    else if (k === 'arrowleft') actions['tutorial-prev']();
+    else if (k === 'p' && TUTORIAL[tut.i].hold) setTutorialHeld(true);
+    return;
+  }
   if (vault && (k === ' ' || k === 'enter')) {
     e.preventDefault();
     return pressVault();
@@ -1524,6 +1641,7 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => {
   const k = e.key.toLowerCase();
+  if (k === 'p' && tut) setTutorialHeld(false);
   if (KEYMAP[k] && engine?.state.mode === 'demo') demoSignals[KEYMAP[k]] = false;
 });
 
@@ -1553,7 +1671,8 @@ function loop(now) {
     return requestAnimationFrame(loop);
   }
   const s = engine?.state;
-  const view = screen === 'game' || screen === 'result'
+  const view = screen === 'tutorial' && tut ? tutorialFrame(dt)
+    : screen === 'game' || screen === 'result'
     ? { mode: screen === 'result' || s?.finished ? 'result' : 'game', progress: engine.progress, suspicion: s.suspicion, phase: s.phase, success: s.success, guards: s.guards, flow: s.flow }
     : screen === 'prep' ? { mode: 'game', progress: 0, suspicion: 0, phase: 'sneak' }
     : { mode: 'title', progress: 0, suspicion: 0, phase: 'sneak' };

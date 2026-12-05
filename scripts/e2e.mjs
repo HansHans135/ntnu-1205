@@ -33,12 +33,13 @@ async function crackVault(page, via = 'key') {
   }), via);
 }
 
-async function open(viewport, query = '') {
+// tutorial：要不要保留「第一次來」的狀態；其他流程預設當作看過新手教學，直接進簡報
+async function open(viewport, query = '', { tutorial = false } = {}) {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
   page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
   page.on('console', m => { if (m.type() === 'error' && !/favicon|fonts\.g|status of (400|404|502|503)|^INFO: /.test(m.text())) errors.push(`console: ${m.text()}`); });
   await page.goto(`${base}/${query}`);
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate(seen => { localStorage.clear(); if (seen) localStorage.setItem('focus-thief:tutorial', '{"at":"e2e"}'); }, !tutorial);
   await page.reload();
   await sleep(1800);
   return page;
@@ -46,12 +47,34 @@ async function open(viewport, query = '') {
 
 try {
   // ── 桌機 ──
-  const page = await open({ width: 1440, height: 900 }, '?speed=12');
+  const page = await open({ width: 1440, height: 900 }, '?speed=12', { tutorial: true });
   await page.screenshot({ path: `${OUT}/01-title.png` });
   await page.click('[data-action=qr]');
   await sleep(500);
   check(await page.isVisible('#qr-canvas'), '首頁可以打開手機掃碼 QR Code');
   await page.screenshot({ path: `${OUT}/01b-qr.png` });
+
+  // 新手教學：第一次按「開始行動」先跳出教學，看完才進簡報；瀏覽器記住之後就不再跳
+  await page.click('[data-action=briefing]');
+  await sleep(900);
+  check(await page.isVisible('#screen-tutorial[data-active]'), '第一次開始行動先跳出新手教學');
+  await page.screenshot({ path: `${OUT}/01c-tutorial.png` });
+  await page.click('[data-action=tutorial-next]');
+  await sleep(400);
+  const hb = await (await page.$('#tut-hold')).boundingBox();
+  await page.mouse.move(hb.x + 20, hb.y + 20);
+  await page.mouse.down();
+  await page.waitForFunction(() => Number(document.querySelector('#tut-susp').textContent) >= 60, null, { timeout: 5000 });
+  check(await page.evaluate(() => document.querySelector('#tut-hold').classList.contains('on') && document.querySelector('#tut-status').textContent === '躲藏中'), '教學裡按住按鈕假裝分心：懷疑度上升、小偷躲起來');
+  await page.screenshot({ path: `${OUT}/01d-tutorial-hold.png` });
+  await page.mouse.up();
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('ArrowRight'); await sleep(250); }
+  check((await page.textContent('#tut-count')).startsWith('06'), '方向鍵翻到教學最後一步');
+  await page.click('[data-action=tutorial-next]');
+  await sleep(900);
+  check(await page.isVisible('#screen-briefing[data-active]') && await page.evaluate(() => !!localStorage.getItem('focus-thief:tutorial')), '看完教學進簡報，瀏覽器記住看過了');
+  await page.click('#screen-briefing [data-action=home]');
+  await sleep(900);
   await page.click('[data-action=briefing]');
   await sleep(900);
   await page.click('[data-mode=demo]');
@@ -280,10 +303,16 @@ try {
   await ph.close();
 
   // ── 手機直式 ──
-  const m = await open({ width: 390, height: 844 }, '?speed=12');
+  const m = await open({ width: 390, height: 844 }, '?speed=12', { tutorial: true });
   await m.screenshot({ path: `${OUT}/10-m-title.png` });
   await m.click('[data-action=briefing]');
   await sleep(900);
+  check(await m.isVisible('#screen-tutorial[data-active]'), '手機版第一次也跳出新手教學');
+  check(await m.evaluate(() => document.documentElement.scrollWidth) <= 390, '手機版教學沒有水平捲動');
+  await m.screenshot({ path: `${OUT}/10b-m-tutorial.png` });
+  await m.click('[data-action=tutorial-skip]');
+  await sleep(900);
+  check(await m.isVisible('#screen-briefing[data-active]'), '跳過教學直接進簡報');
   await m.screenshot({ path: `${OUT}/11-m-briefing.png` });
   await m.click('[data-mode=demo]');
   await m.click('[data-min="1"]');
