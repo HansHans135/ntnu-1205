@@ -78,9 +78,18 @@ try {
   await page.click('[data-action=briefing]');
   await sleep(900);
   await page.click('[data-mode=demo]');
+  // 自訂時間：輸入框打數字就用那個值，按鈕都不亮；超出範圍會收回到上下限
+  await page.fill('#custom-min', '7');
+  await page.fill('#custom-rest', '2');
+  await page.press('#custom-rest', 'Enter');
+  const custom = await page.evaluate(() => ({ p: JSON.parse(localStorage.getItem('focus-thief:prefs')), pressed: document.querySelectorAll('.durations [aria-pressed=true]').length, on: document.querySelectorAll('.dur-custom.on').length }));
+  check(custom.p.minutes === 7 && custom.p.rest === 2 && custom.pressed === 0 && custom.on === 2, `簡報可以自訂專注與休息時間（${custom.p.minutes} / ${custom.p.rest} 分鐘）`);
+  await page.fill('#custom-rest', '999');
+  await page.press('#custom-rest', 'Enter');
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:prefs')).rest === 60), '自訂休息超過 60 分鐘會收回到 60');
   await page.click('[data-min="1"]');
   await page.click('[data-rest="1"]');
-  check(await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:prefs')).rest === 1), '簡報可以自己設定休息時間');
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:prefs')).rest === 1 && document.querySelector('#custom-min').value === '' && !document.querySelector('#custom-rest').classList.contains('on')), '簡報可以自己設定休息時間，按回按鈕會清掉自訂');
   await page.screenshot({ path: `${OUT}/02-briefing.png` });
   await page.click('[data-action=start]');
   await sleep(1200);

@@ -25,6 +25,10 @@ const $$ = sel => [...document.querySelectorAll(sel)];
 const params = new URLSearchParams(location.search);
 const SPEED = Math.max(1, Number(params.get('speed')) || 1); // 測試用：?speed=20 快轉
 const PREFS_KEY = 'focus-thief:prefs';
+// 專注／休息時間可以自訂（分鐘，整數）
+const FOCUS_RANGE = [1, 180];
+const REST_RANGE = [1, 60];
+const inRange = (v, [lo, hi]) => Number.isInteger(v) && v >= lo && v <= hi;
 
 // ── 狀態 ──
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -66,7 +70,11 @@ renderer.setMap(mapTheme(loadShop().map));
 
 function loadPrefs() {
   const def = { mode: isTouch ? 'phone' : 'camera', minutes: 25, repo: '', mic: true, remote: false, wanted: true, muted: false, rest: 5 };
-  try { return { ...def, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return def; }
+  let p;
+  try { p = { ...def, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { p = { ...def }; }
+  if (!inRange(p.minutes, FOCUS_RANGE)) p.minutes = def.minutes;
+  if (!inRange(p.rest, REST_RANGE)) p.rest = def.rest;
+  return p;
 }
 function savePrefs() {
   try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* 忽略 */ }
@@ -122,6 +130,8 @@ function syncBriefing() {
   for (const b of $$('.mode')) b.setAttribute('aria-checked', String(b.dataset.mode === prefs.mode));
   for (const b of $$('[data-min]')) b.setAttribute('aria-pressed', String(Number(b.dataset.min) === prefs.minutes));
   for (const b of $$('[data-rest]')) b.setAttribute('aria-pressed', String(Number(b.dataset.rest) === prefs.rest));
+  syncCustom('#custom-min', prefs.minutes, '[data-min]', 'min');
+  syncCustom('#custom-rest', prefs.rest, '[data-rest]', 'rest');
   $('#repo').value = prefs.repo;
   $('#use-mic').checked = prefs.mic;
   $('#mic-toggle').hidden = prefs.mode !== 'camera';
@@ -143,6 +153,35 @@ $$('[data-min]').forEach(b => b.addEventListener('click', () => {
 $$('[data-rest]').forEach(b => b.addEventListener('click', () => {
   prefs.rest = Number(b.dataset.rest); savePrefs(); syncBriefing(); sfx.ui();
 }));
+// 自訂時間：數字不是按鈕上的那幾個，就顯示在輸入框裡、輸入框亮起來
+function syncCustom(sel, value, buttons, key) {
+  const el = $(sel);
+  const preset = $$(buttons).some(b => Number(b.dataset[key]) === value);
+  el.classList.toggle('on', !preset);
+  if (document.activeElement !== el) el.value = preset ? '' : String(value);
+}
+function bindCustom(sel, key, range) {
+  const el = $(sel);
+  el.addEventListener('input', () => {
+    const v = Number(el.value);
+    if (!inRange(v, range)) return; // 還沒打完或超出範圍：先不改，離開輸入框時再整理
+    prefs[key] = v;
+    savePrefs();
+    syncBriefing();
+  });
+  el.addEventListener('change', () => {
+    const v = Math.round(Number(el.value));
+    if (el.value !== '' && Number.isFinite(v)) {
+      prefs[key] = Math.min(range[1], Math.max(range[0], v));
+      savePrefs();
+    }
+    el.blur();
+    syncBriefing();
+  });
+  el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); });
+}
+bindCustom('#custom-min', 'minutes', FOCUS_RANGE);
+bindCustom('#custom-rest', 'rest', REST_RANGE);
 $('#repo').addEventListener('change', e => { prefs.repo = e.target.value.trim(); savePrefs(); });
 $('#use-mic').addEventListener('change', e => { prefs.mic = e.target.checked; savePrefs(); });
 $('#use-remote').addEventListener('change', e => { prefs.remote = e.target.checked; savePrefs(); });
