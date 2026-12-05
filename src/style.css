@@ -222,6 +222,7 @@ body.muted .snd-off { display: inline; }
 .status { font-family: var(--cond); font-size: 15px; letter-spacing: 0.4em; color: var(--paper-2); transition: color 0.3s; }
 .status.warn { color: var(--amber-2); }
 .status.hot { color: var(--red); animation: blink 0.5s steps(2) infinite; }
+.guards { font-size: 12px; letter-spacing: 0.2em; color: var(--dim); }
 @keyframes blink { 50% { opacity: 0.35; } }
 .hud-alert.warn .alert-head b { color: var(--amber-2); }
 .hud-alert.hot .alert-head b { color: var(--red); }

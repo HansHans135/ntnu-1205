@@ -102,6 +102,7 @@ export function createRenderer(canvas) {
     guardPhase: 0,
     guardAim: 0,
     guardAlpha: 1,
+    extras: [],      // 分心時多出來的警衛
     vaultOpen: 0,
     lightning: 0,
     nextLightning: 6,
@@ -866,16 +867,23 @@ export function createRenderer(canvas) {
 
   // ── 警衛與手電筒 ──
   function guardWorldX() { return st.guardX; }
+  // 主警衛和多出來的警衛共用同一套畫法
+  const primaryGuard = () => ({ x: guardWorldX(), facing: st.guardFacing, phase: st.guardPhase, walk: st.guardWalk, alpha: st.guardAlpha, ko: 0 });
 
-  function drawGuard(susp) {
-    if (st.guardAlpha <= 0.01) return null;
-    const x = sx(guardWorldX());
-    const fig = drawFigure(x, FLOOR, {
-      kind: 'guard', facing: st.guardFacing, phase: st.guardPhase,
-      walkAmp: st.guardWalk, alpha: st.guardAlpha,
+  function drawGuard(susp, gd = primaryGuard()) {
+    if (gd.alpha <= 0.01) return null;
+    const x = sx(gd.x);
+    const opts = {
+      kind: 'guard', facing: gd.facing, phase: gd.phase,
+      walkAmp: gd.walk, alpha: gd.alpha,
       aimArm: 1.25 - st.guardAim * 0.35,
-      rim: st.alarm > 0 ? 'rgba(255,80,90,0.9)' : C.rimCold, rimDir: -st.guardFacing,
-    });
+      rim: st.alarm > 0 ? 'rgba(255,80,90,0.9)' : C.rimCold, rimDir: -gd.facing,
+    };
+    if (gd.ko) {
+      drawKnockedGuard(x, gd, opts);
+      return null;
+    }
+    const fig = drawFigure(x, FLOOR, opts);
     // 頭上的符號
     if (susp >= 50 || st.alarm > 0) {
       const mark = st.alarm > 0 ? '!' : '?';
@@ -894,21 +902,71 @@ export function createRenderer(canvas) {
     return fig;
   }
 
-  function drawFlashlight(fig, thiefScreenX) {
-    if (!fig || st.guardAlpha <= 0.01) return;
-    const ox = fig.hand.x + st.guardFacing * 12, oy = fig.hand.y + 2;
+  // 被 commit 打暈：往後倒在地上、頭上星星轉圈，之後淡出
+  function drawKnockedGuard(x, gd, opts) {
+    const k = 1 - Math.pow(1 - gd.ko, 3);
+    const a = -gd.facing * k * 1.45;
+    ctx.save();
+    ctx.translate(x, FLOOR);
+    ctx.rotate(a);
+    ctx.translate(-x, -FLOOR);
+    const fig = drawFigure(x, FLOOR, { ...opts, walkAmp: 0, aimArm: null });
+    ctx.restore();
+    const dx = fig.head.x - x, dy = fig.head.y - FLOOR;
+    const hx = x + dx * Math.cos(a) - dy * Math.sin(a), hy = FLOOR + dx * Math.sin(a) + dy * Math.cos(a);
+    ctx.save();
+    ctx.globalAlpha = gd.alpha * clamp(gd.ko * 2, 0, 1);
+    ctx.fillStyle = `rgb(${C.gold})`;
+    ctx.shadowColor = ctx.fillStyle;
+    ctx.shadowBlur = 10;
+    for (let i = 0; i < 3; i++) {
+      const t = st.t * 5 + i * (Math.PI * 2 / 3);
+      ctx.beginPath();
+      ctx.arc(hx + Math.cos(t) * 20, hy - 18 + Math.sin(t) * 6, 3.2, 0, 7);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  // 多出來的警衛跟著遊戲狀態的人數：多了就從畫面右邊走進來，少了（被 commit 打暈）就讓最後來的那位倒下
+  const EXTRA_SLOTS = [-80, 110, 30, 190]; // 各自巡邏中心相對主警衛的偏移，避免疊在一起
+  function syncExtras(n) {
+    const alive = st.extras.filter(e => !e.ko);
+    while (alive.length < n) {
+      const used = new Set(alive.map(e => e.slot));
+      let slot = 0;
+      while (used.has(slot)) slot++;
+      const e = {
+        x: st.camX + viewW + 60 + alive.length * 50, dir: -1, wait: 0, walk: 1, facing: -1,
+        phase: Math.random() * 6, alpha: 0, ko: 0, koT: 0, slot, beam: 0.6,
+      };
+      alive.push(e);
+      st.extras.push(e);
+    }
+    while (alive.length > n) {
+      const e = alive.pop();
+      e.ko = 0.001;
+      spawnSparks(e.x, FLOOR - 100, 24, C.gold);
+      st.flash = Math.max(st.flash, 0.35);
+      st.flashColor = C.gold;
+    }
+  }
+
+  function drawFlashlight(fig, thiefScreenX, gd = primaryGuard()) {
+    if (!fig || gd.alpha <= 0.01) return;
+    const ox = fig.hand.x + gd.facing * 12, oy = fig.hand.y + 2;
     // 手電筒落點：平常照前方地板，懷疑度高時掃向小偷；小偷躲在掩體後面時只照得到掩體
-    const idleTarget = ox + st.guardFacing * (260 + Math.sin(st.t * 0.9) * 70);
+    const idleTarget = ox + gd.facing * (260 + Math.sin(st.t * 0.9) * 70);
     const blocked = st.cover && st.inCover > 0.5 && st.alarm <= 0;
     const aimAt = blocked ? sx(st.cover.x + st.cover.hw) + 18 + Math.sin(st.t * 1.7) * 14 : thiefScreenX + 10;
     let target = lerp(idleTarget, aimAt, st.guardAim);
-    if (blocked) target = st.guardFacing < 0 ? Math.max(target, aimAt) : Math.min(target, aimAt);
+    if (blocked) target = gd.facing < 0 ? Math.max(target, aimAt) : Math.min(target, aimAt);
     const ty = FLOOR + 8;
     const ang = Math.atan2(ty - oy, target - ox);
     const len = Math.hypot(target - ox, ty - oy) * 1.25;
     const spread = 0.16 - st.guardAim * 0.04;
     ctx.save();
-    if (blocked && st.guardFacing < 0) {
+    if (blocked && gd.facing < 0) {
       // 掩體擋住光線：掩體左側（小偷那一側）照不到
       ctx.beginPath();
       ctx.rect(sx(st.cover.x - st.cover.hw), -1000, viewW + 2000, 3000);
@@ -916,7 +974,7 @@ export function createRenderer(canvas) {
       ctx.clip();
     }
     ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = st.guardAlpha;
+    ctx.globalAlpha = gd.alpha * (gd.beam ?? 1);
     const col = st.alarm > 0 ? '255,220,200' : '255,236,200';
     const g = ctx.createRadialGradient(ox, oy, 4, ox, oy, len);
     g.addColorStop(0, `rgba(${col},${0.42 + st.guardAim * 0.2})`);
@@ -1078,10 +1136,11 @@ export function createRenderer(canvas) {
     // 保持距離：窄螢幕時警衛有一部分時間在畫面外，只看得到手電筒照進來
     const minGap = 220;
     const anchor = st.thiefX + Math.max(minGap + 170, Math.min(560, viewW * 0.72));
+    const coverEdge = st.cover ? st.cover.x + st.cover.hw : st.thiefX;
+    const alertX = Math.max(coverEdge + 150, st.thiefX + Math.max(260, Math.min(340, viewW * 0.5)));
     let gTarget;
     if (alert) {
-      const cover = st.cover ? st.cover.x + st.cover.hw : st.thiefX;
-      gTarget = Math.max(cover + 150, st.thiefX + Math.max(260, Math.min(340, viewW * 0.5)));
+      gTarget = alertX;
     } else {
       if (st.guardWait > 0) st.guardWait -= dt;
       gTarget = anchor + st.guardDir * 170;
@@ -1099,6 +1158,38 @@ export function createRenderer(canvas) {
     else if (Math.abs(gMove) > 0.01) st.guardFacing = gMove > 0 ? 1 : -1;
     const endFade = mode === 'game' || mode === 'result' ? clamp(((g.progress || 0) - 0.82) / 0.1, 0, 1) : 0;
     st.guardAlpha = lerp(st.guardAlpha, 1 - endFade, 1 - Math.exp(-dt * 3));
+
+    // 多出來的警衛：在主警衛附近錯開巡邏，起疑時一起圍過來；被打暈的倒地後淡出
+    if (g.guards == null) st.extras = [];
+    else syncExtras(Math.max(0, g.guards - 1));
+    for (const e of st.extras) {
+      if (e.ko) {
+        e.ko = Math.min(1, e.ko + dt * 1.8);
+        e.koT += dt;
+        e.alpha = Math.min(e.alpha, clamp(1 - (e.koT - 1.6) / 0.8, 0, 1));
+        continue;
+      }
+      let t;
+      if (alert) {
+        t = alertX + 70 + e.slot * 60;
+      } else {
+        if (e.wait > 0) e.wait -= dt;
+        t = anchor + EXTRA_SLOTS[e.slot % EXTRA_SLOTS.length] + e.dir * 110;
+        if (Math.abs(t - e.x) < 2 && e.wait <= 0) { e.dir *= -1; e.wait = 1.2 + Math.random() * 2; }
+        if (e.wait > 0) t = e.x;
+      }
+      const d = t - e.x;
+      const v = Math.abs(d) > 160 ? 140 : alert ? 70 : 46;
+      const m = clamp(d, -v * dt, v * dt);
+      e.x += m;
+      if (e.x < st.thiefX + minGap - 20) e.x = st.thiefX + minGap - 20;
+      e.walk = lerp(e.walk, Math.abs(m) > 0.01 ? 1 : 0, 1 - Math.exp(-dt * 6));
+      e.phase += Math.abs(m) * 0.119;
+      if (alert) e.facing = -1;
+      else if (Math.abs(m) > 0.01) e.facing = m > 0 ? 1 : -1;
+      e.alpha = lerp(e.alpha, 1 - endFade, 1 - Math.exp(-dt * 3));
+    }
+    st.extras = st.extras.filter(e => !e.ko || e.koT < 2.4);
 
     // 警報與特效
     if (g.phase === 'alarm') { st.alarm = Math.min(1, st.alarm + dt * 4); st.alarmT += dt; }
@@ -1160,9 +1251,10 @@ export function createRenderer(canvas) {
       drawVault(vTop);
     };
     const actors = () => {
-      const fig = drawGuard(g.suspicion || 0);
+      const figs = [[drawGuard(g.suspicion || 0), primaryGuard()]];
+      for (const e of st.extras) figs.push([drawGuard(g.suspicion || 0, e), e]);
       if (!behindCover) thief();
-      return fig;
+      return figs;
     };
     mid();
 
@@ -1177,8 +1269,7 @@ export function createRenderer(canvas) {
     ctx.restore();
     drawFloor(vBot);
 
-    const fig = actors();
-    drawFlashlight(fig, thiefSX);
+    for (const [fig, gd] of actors()) drawFlashlight(fig, thiefSX, gd);
     drawSparks();
 
     // 躲藏時周圍壓暗
@@ -1279,11 +1370,12 @@ export function createRenderer(canvas) {
       st.inCover = 0;
       st.vaultOpen = 0;
       st.guardAlpha = 1;
+      st.extras = [];
       st.alarm = 0;
       st.hide = 0;
     },
     onLightning(fn) { onLightning = fn; },
     // 給 e2e 檢查角色位置用
-    debug: () => ({ thiefX: st.thiefX, guardX: st.guardX, coverX: st.cover?.x ?? null, inCover: st.inCover, viewW }),
+    debug: () => ({ thiefX: st.thiefX, guardX: st.guardX, coverX: st.cover?.x ?? null, inCover: st.inCover, viewW, guards: 1 + st.extras.filter(e => !e.ko).length }),
   };
 }

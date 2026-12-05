@@ -16,6 +16,13 @@ export const CAUGHT_AT = 100;
 export const LOCKPICK_RELIEF = 40;
 export const ALARM_SECONDS = 3;
 
+// 警衛人數：每次開始分心就多一位（懷疑度同時跳一下），人越多懷疑度漲越快；commit 有機率打暈一位
+export const MAX_GUARDS = 5;     // 含原本巡邏的那一位
+export const GUARD_ALERT = 10;   // 多一位警衛時懷疑度立刻 +10
+export const GUARD_RATE = 0.25;  // 每多一位警衛，分心時懷疑度上升速度 +25%
+export const GUARD_GAP = 3;      // 至少專心 3 秒後再分心才算新的一次，避免噪音、偵測閃爍一直加人
+export const KO_CHANCE = 0.5;    // 每個 commit 有 50% 機率打暈一位多出來的警衛（原本那位不會被打暈）
+
 export const SIGNAL_LABELS = {
   phone: '手機',
   appSwitch: '切換 App',
@@ -23,7 +30,7 @@ export const SIGNAL_LABELS = {
   noise: '噪音',
 };
 
-export function createEngine({ goalSec, mode = 'demo', now = Date.now() }) {
+export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random = Math.random }) {
   const s = {
     mode,
     goalSec,
@@ -35,6 +42,9 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now() }) {
     lockpicks: 0,
     lockpicksUsed: 0,
     commits: 0,
+    guards: 1,
+    guardsAdded: 0,
+    guardsKnocked: 0,
     awaySec: 0,
     alarmLeft: 0,
     phase: 'sneak', // sneak | hide | alarm | done
@@ -49,6 +59,7 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now() }) {
   };
   const listeners = new Set();
   const emit = (type, data) => listeners.forEach(fn => fn(type, data));
+  let calmSec = Infinity; // 距離上一次分心過了幾秒
 
   function tick(dt, signals = {}) {
     if (s.finished) return s;
@@ -69,6 +80,14 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now() }) {
     s.active = active;
     s.distracted = active.length > 0 || graceAway;
 
+    // 開始分心：多一位警衛、懷疑度跳一下
+    if (active.length) {
+      if (calmSec >= GUARD_GAP) addGuard();
+      calmSec = 0;
+    } else {
+      calmSec += dt;
+    }
+
     if (s.phase === 'alarm') {
       s.alarmLeft -= dt;
       if (s.alarmLeft <= 0) {
@@ -87,6 +106,7 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now() }) {
       s.streak = 0;
       let rate = 0;
       for (const k of active) rate += RATES[k];
+      rate *= 1 + GUARD_RATE * (s.guards - 1);
       s.suspicion = Math.min(CAUGHT_AT, s.suspicion + rate * dt);
     }
     s.maxSuspicion = Math.max(s.maxSuspicion, s.suspicion);
@@ -103,6 +123,16 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now() }) {
 
     if (s.focusSec >= s.goalSec) finish(true);
     return s;
+  }
+
+  function addGuard() {
+    const added = s.guards < MAX_GUARDS;
+    if (added) {
+      s.guards += 1;
+      s.guardsAdded += 1;
+    }
+    s.suspicion = Math.min(CAUGHT_AT, s.suspicion + GUARD_ALERT);
+    emit('guard', { guards: s.guards, added });
   }
 
   function catchThief() {
@@ -130,7 +160,16 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now() }) {
     if (s.finished || n <= 0) return;
     s.commits += n;
     s.lockpicks += n;
-    emit('commit', { n });
+    // 每個 commit 各擲一次，打暈多出來的警衛
+    let knocked = 0;
+    for (let i = 0; i < n && s.guards > 1; i++) {
+      if (random() < KO_CHANCE) {
+        s.guards -= 1;
+        s.guardsKnocked += 1;
+        knocked += 1;
+      }
+    }
+    emit('commit', { n, knocked, guards: s.guards });
   }
 
   function finish(success) {

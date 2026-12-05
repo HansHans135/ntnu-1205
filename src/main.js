@@ -358,9 +358,17 @@ function onEngineEvent(type, data) {
       renderer.lockpick();
       subtitle('開鎖器', '警衛的注意力被引開了。');
       break;
+    case 'guard':
+      if (data.added) subtitle('又一位警衛', `分心被注意到了，懷疑度上升。現在有 ${data.guards} 位警衛。`, 'warn');
+      break;
     case 'commit':
       sfx.commit();
-      subtitle('偵測到新 commit', `獲得開鎖器 ×${data.n}`);
+      if (data.knocked) {
+        sfx.lockpick();
+        subtitle('偵測到新 commit', `獲得開鎖器 ×${data.n}，還順手打暈了 ${data.knocked} 位警衛！`);
+      } else {
+        subtitle('偵測到新 commit', `獲得開鎖器 ×${data.n}`);
+      }
       break;
     case 'finish':
       endHeist(data.success);
@@ -397,6 +405,7 @@ function updateHud() {
   st.className = `status ${tone}`;
   st.textContent = s.phase === 'alarm' ? '警報' : s.phase === 'hide' ? '躲藏中' : s.distracted ? '停止前進' : '潛行中';
   $('#hud-picks').textContent = s.lockpicks;
+  $('#hud-guards').textContent = `警衛 ×${s.guards}`;
   $('[data-action=lockpick]').disabled = s.lockpicks <= 0 || s.phase === 'alarm';
   $('#hud-coins').textContent = computeCoins({ focusSec: s.focusSec, success: false, commits: s.commits, caught: s.caught });
 
@@ -617,7 +626,7 @@ function loop(now) {
   lastFrame = now;
   const s = engine?.state;
   const view = screen === 'game' || screen === 'result'
-    ? { mode: screen === 'result' || s?.finished ? 'result' : 'game', progress: engine.progress, suspicion: s.suspicion, phase: s.phase, success: s.success }
+    ? { mode: screen === 'result' || s?.finished ? 'result' : 'game', progress: engine.progress, suspicion: s.suspicion, phase: s.phase, success: s.success, guards: s.guards }
     : screen === 'prep' ? { mode: 'game', progress: 0, suspicion: 0, phase: 'sneak' }
     : { mode: 'title', progress: 0, suspicion: 0, phase: 'sneak' };
   if (s?.finished && s.success) view.progress = 1;
