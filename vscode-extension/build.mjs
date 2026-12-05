@@ -3,7 +3,7 @@
 //   node vscode-extension/build.mjs --vsix   再打包成 focus-thief-<版本>.vsix，可以直接安裝
 //
 // 為什麼要複製：.vsix 只能包 vscode-extension/ 底下的檔案，碰不到上一層的 src/。
-//   media/game/*.js  ← src/game/render.js、maps.js、chatter.js、src/audio/music.js（webview 直接用 ES module）
+//   media/game/*.js  ← src/game/render.js、maps.js、chatter.js、rest.js、src/audio/music.js（webview 直接用 ES module）
 //   out/engine.cjs   ← src/game/engine.js（擴充主程式是 CommonJS，自動把 export 改成 module.exports）
 //   out/loot.cjs     ← src/services/loot.js
 // 這些都是產生出來的檔案（已在 .gitignore），要改請改網頁版 src/ 的原檔，再重跑這支。
@@ -19,6 +19,7 @@ const COPY = [
   ['src/game/render.js', 'media/game/render.js'],
   ['src/game/maps.js', 'media/game/maps.js'],
   ['src/game/chatter.js', 'media/game/chatter.js'],
+  ['src/game/rest.js', 'media/game/rest.js'],
   ['src/audio/music.js', 'media/game/music.js'],
 ];
 const TO_CJS = [

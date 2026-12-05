@@ -28,7 +28,9 @@ button:focus-visible { outline: 1px solid var(--amber); outline-offset: 2px; }
 .screen { position: fixed; inset: 0; display: none; }
 body[data-screen="lobby"] #lobby,
 body[data-screen="game"] #game,
-body[data-screen="result"] #result { display: flex; }
+body[data-screen="result"] #result,
+body[data-screen="rest"] #rest { display: flex; }
+body[data-screen="rest"] #scene { visibility: hidden; }
 
 .label { font-size: 10px; letter-spacing: 0.18em; color: var(--dim); }
 .eyebrow { font-size: 10px; letter-spacing: 0.35em; color: var(--amber); }
@@ -58,6 +60,16 @@ body[data-screen="result"] #result { display: flex; }
 .seg button { flex: 1; min-height: 32px; padding: 6px 4px; font-family: var(--mono); border: 1px solid var(--line); color: var(--paper-2); background: rgba(5, 7, 13, 0.6); transition: border-color 0.2s, color 0.2s, background 0.2s; }
 .seg button:hover { border-color: var(--line-2); color: var(--paper); }
 .seg button.on { border-color: var(--amber); color: var(--paper); background: rgba(217, 164, 65, 0.14); }
+/* 自訂時間：跟按鈕一樣大的數字輸入框，用了自訂的值就亮起來 */
+.seg .custom {
+  flex: 1.3; min-width: 0; min-height: 32px; padding: 0 4px; text-align: center;
+  font-family: var(--mono); font-size: 13px; color: var(--paper); background: rgba(5, 7, 13, 0.6);
+  border: 1px solid var(--line); border-radius: 0; outline: none; -moz-appearance: textfield; appearance: textfield;
+}
+.seg .custom::-webkit-outer-spin-button, .seg .custom::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.seg .custom::placeholder { color: var(--dim); font-family: var(--sans); font-size: 11px; letter-spacing: 0.05em; }
+.seg .custom:focus { border-color: var(--line-2); box-shadow: inset 0 -2px 0 var(--amber); }
+.seg .custom.on { border-color: var(--amber); background: rgba(217, 164, 65, 0.14); }
 .modes button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; font-family: var(--sans); text-align: left; }
 .modes b { font-size: 13px; letter-spacing: 0.05em; }
 .modes small { font-size: 10.5px; line-height: 1.45; color: var(--dim); }
@@ -136,8 +148,30 @@ body[data-screen="result"] #result { display: flex; }
 .loot b { display: block; margin: 2px 0; font-size: 15px; letter-spacing: 0.06em; color: var(--rar); }
 .loot .rar { font-size: 10px; letter-spacing: 0.12em; color: var(--rar); }
 .loot p { margin-top: 2px; font-size: 11px; color: var(--dim); }
-.actions { display: flex; gap: 6px; }
-.actions .btn.primary { flex: 1; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.actions .btn.primary { flex: 1 1 100%; }
+.actions .btn:not(.primary) { flex: 1; padding: 0 10px; letter-spacing: 0.12em; }
+
+/* ── 休息：安全屋（畫面是 rest.js），中間倒數＋呼吸引導 ── */
+#rest-scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+/* 內容放在上半部，不要蓋到屋頂上喝茶的小偷 */
+#rest { align-items: flex-start; justify-content: center; }
+.rest-box { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 7vh; padding: var(--pad); text-align: center; }
+.rest-box h2 { font-family: var(--serif); font-weight: 900; font-size: 20px; letter-spacing: 0.1em; text-shadow: 0 2px 20px rgba(0, 0, 0, 0.7); }
+.rest-time { font-family: var(--mono); font-size: 44px; letter-spacing: 0.06em; text-shadow: 0 2px 24px rgba(0, 0, 0, 0.6); }
+.rest-tip { font-size: 12px; line-height: 1.6; color: var(--paper-2); letter-spacing: 0.08em; min-height: 1.6em; text-shadow: 0 1px 10px rgba(0, 0, 0, 0.9); }
+.breath { --b: 0.5; position: relative; width: 92px; height: 92px; display: grid; place-items: center; }
+.breath i {
+  position: absolute; inset: 0; border-radius: 50%;
+  border: 1px solid rgba(255, 230, 190, 0.55);
+  background: radial-gradient(circle, rgba(255, 220, 170, 0.22), rgba(255, 220, 170, 0.02) 70%);
+  transform: scale(calc(0.55 + var(--b) * 0.45));
+  box-shadow: 0 0 calc(10px + var(--b) * 30px) rgba(255, 210, 150, 0.25);
+}
+.breath span { position: relative; font-size: 12px; letter-spacing: 0.4em; color: var(--paper); }
+#rest.done .breath { opacity: 0.4; }
+.rest-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 6px; }
+.rest-actions [hidden] { display: none; }
 
 /* ── 窄側邊欄：HUD 上下排，按鈕縮小 ── */
 @media (max-width: 260px) {
@@ -159,6 +193,11 @@ body.panel { --pad: 28px; }
   body.panel .demo-pad { flex: none; }
   body.panel .demo-pad button { padding: 0 16px; }
   body.panel #result { justify-content: flex-start; align-items: flex-end; }
+  body.panel .rest-box { margin-top: 3vh; }
+  body.panel .rest-box h2 { font-size: 30px; }
+  body.panel .rest-time { font-size: 64px; }
+  body.panel .breath { width: 104px; height: 104px; }
+  body.panel .rest-tip { font-size: 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

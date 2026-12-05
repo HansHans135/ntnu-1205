@@ -2,7 +2,7 @@
   "name": "focus-thief",
   "displayName": "專注小偷 Focus Thief",
   "description": "你越專心寫程式，小偷越接近金庫。離開 VS Code 太久、發呆太久，警衛就會起疑；commit 會換成鑰匙。",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "ntnu-1205",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/HansHans135/ntnu-1205" },

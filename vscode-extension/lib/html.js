@@ -37,6 +37,14 @@ function renderHtml({ cspSource, asUri, nonce, kind = 'side' }) {
     <span class="label">專注時間（分鐘）</span>
     <div class="seg" id="minutes">
       <button data-min="1">1</button><button data-min="5">5</button><button data-min="15">15</button><button data-min="25">25</button><button data-min="50">50</button>
+      <input class="custom" id="min-custom" type="number" min="1" max="180" step="1" inputmode="numeric" placeholder="自訂" aria-label="自訂專注分鐘數（1 到 180）">
+    </div>
+  </div>
+  <div class="field">
+    <span class="label">休息時間（分鐘）</span>
+    <div class="seg" id="rests">
+      <button data-rest="1">1</button><button data-rest="5">5</button><button data-rest="10">10</button><button data-rest="15">15</button>
+      <input class="custom" id="rest-custom" type="number" min="1" max="60" step="1" inputmode="numeric" placeholder="自訂" aria-label="自訂休息分鐘數（1 到 60）">
     </div>
   </div>
   <div class="field">
@@ -103,8 +111,25 @@ function renderHtml({ cspSource, asUri, nonce, kind = 'side' }) {
       </div>
     </div>
     <div class="actions">
-      <button class="btn primary" id="again">再潛入一次<span class="arrow"></span></button>
+      <button class="btn primary" id="rest-go">休息 5 分鐘<span class="arrow"></span></button>
+      <button class="btn" id="again">再潛入一次</button>
       <button class="btn ghost" id="back">回大廳</button>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="rest">
+  <canvas id="rest-scene" aria-hidden="true"></canvas>
+  <div class="rest-box">
+    <p class="eyebrow">SAFEHOUSE · BREAK</p>
+    <h2 id="rest-title">回安全屋喘口氣</h2>
+    <div class="rest-time" id="rest-time">05:00</div>
+    <div class="breath" id="breath"><i></i><span id="breath-text">吸氣</span></div>
+    <p class="rest-tip" id="rest-tip"></p>
+    <div class="rest-actions">
+      <button class="btn ghost" id="rest-skip">提早結束休息</button>
+      <button class="btn primary" id="rest-again" hidden>再潛入一次<span class="arrow"></span></button>
+      <button class="btn ghost" id="rest-back" hidden>回大廳</button>
     </div>
   </div>
 </section>

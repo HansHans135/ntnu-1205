@@ -3,6 +3,15 @@
 
 const MIN_FOCUS_FOR_STREAK = 60; // 跟網頁版一樣：至少專注 1 分鐘才算當天有打卡
 const MAX_SESSIONS = 30;
+// 專注／休息時間可以自訂（分鐘，整數），範圍跟網頁版一樣
+const FOCUS_RANGE = [1, 180];
+const REST_RANGE = [1, 60];
+
+// 合法就回傳整數分鐘，不合法回傳 null（呼叫的人自己決定要用哪個預設）
+function toMinutes(v, [lo, hi]) {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= lo && n <= hi ? n : null;
+}
 
 const fmt = sec => {
   const s = Math.max(0, Math.floor(sec));
@@ -55,7 +64,12 @@ function resultOf(s) {
 }
 
 // 狀態列：tone 對應 extension.js 的背景色（warning / error）
-function statusBar({ screen, hud, result }) {
+function statusBar({ screen, hud, result, rest }) {
+  if (screen === 'rest' && rest) {
+    return rest.done
+      ? { text: '$(bell) 休息結束', tone: '', tooltip: '點一下準備下一場潛入' }
+      : { text: `$(coffee) 休息 ${fmt(Math.ceil(rest.leftSec))}`, tone: '', tooltip: '安全屋休息中：站起來走走、喝口水，別滑手機' };
+  }
   if (screen === 'game' && hud) {
     const time = `${fmt(hud.focusSec)} / ${fmt(hud.goalSec)}`;
     if (hud.phase === 'alarm') return { text: `$(error) 警報！${time}`, tone: 'error', tooltip: '被發現了，進度退回一段。回到工作上。' };
@@ -133,4 +147,4 @@ function lobbyStats(raw, lootTotal, now = new Date()) {
   };
 }
 
-module.exports = { fmt, snapshot, resultOf, statusBar, applyResult, currentStreak, lobbyStats, normalizeStats, dayKey, MIN_FOCUS_FOR_STREAK };
+module.exports = { fmt, snapshot, resultOf, statusBar, applyResult, currentStreak, lobbyStats, normalizeStats, dayKey, toMinutes, FOCUS_RANGE, REST_RANGE, MIN_FOCUS_FOR_STREAK };

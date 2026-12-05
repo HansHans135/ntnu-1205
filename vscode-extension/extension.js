@@ -12,7 +12,7 @@ const { renderHtml, makeNonce } = require('./lib/html.js');
 
 const PREFS_KEY = 'focusThief.prefs';
 const STATS_KEY = 'focusThief.stats';
-const MINUTES = [1, 5, 15, 25, 50];
+const PRESETS = [1, 5, 15, 25, 50]; // 命令面板的選項；側邊欄還可以自己輸入 1～180
 const MODES = ['vscode', 'demo'];
 const TICK_MS = 100;
 
@@ -28,6 +28,8 @@ class Controller {
     this.timer = null;
     this.stopCommits = null;
     this.ticks = 0;
+    this.restState = null;    // 休息中：{ total, endsAt, done }
+    this.restTimer = null;
     this.watcher = new FocusWatcher({ focused: vscode.window.state.focused });
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     this.status.command = 'focusThief.show';
@@ -51,8 +53,9 @@ class Controller {
   }
 
   get prefs() {
-    const p = { minutes: 25, mode: 'vscode', sound: false, ...this.ctx.globalState.get(PREFS_KEY, {}) };
-    if (!MINUTES.includes(p.minutes)) p.minutes = 25;
+    const p = { minutes: 25, rest: 5, mode: 'vscode', sound: false, ...this.ctx.globalState.get(PREFS_KEY, {}) };
+    p.minutes = S.toMinutes(p.minutes, S.FOCUS_RANGE) ?? 25;
+    p.rest = S.toMinutes(p.rest, S.REST_RANGE) ?? 5;
     if (!MODES.includes(p.mode)) p.mode = 'vscode';
     p.sound = !!p.sound;
     return p;
@@ -60,7 +63,10 @@ class Controller {
 
   setPrefs(next = {}) {
     const p = { ...this.prefs };
-    if (MINUTES.includes(next.minutes)) p.minutes = next.minutes;
+    const minutes = S.toMinutes(next.minutes, S.FOCUS_RANGE);
+    const rest = S.toMinutes(next.rest, S.REST_RANGE);
+    if (minutes != null) p.minutes = minutes;
+    if (rest != null) p.rest = rest;
     if (MODES.includes(next.mode)) p.mode = next.mode;
     if (typeof next.sound === 'boolean') p.sound = next.sound;
     return this.ctx.globalState.update(PREFS_KEY, p);
@@ -163,6 +169,12 @@ class Controller {
       case 'openPanel':
         this.openPanel();
         break;
+      case 'rest':
+        this.startRest();
+        break;
+      case 'rest-skip':
+        this.finishRest(true);
+        break;
     }
   }
 
@@ -178,6 +190,7 @@ class Controller {
       snap: running ? S.snapshot(this.engine) : null,
       chips: running ? this.watcher.chips(Date.now(), this.mode) : [],
       result: this.result,
+      rest: this.restInfo(),
       audioOwner: this.audioOwner(entry),
     };
   }
@@ -190,8 +203,9 @@ class Controller {
   start(minutes, mode) {
     if (this.running) return false;
     const p = this.prefs;
-    minutes = MINUTES.includes(minutes) ? minutes : p.minutes;
+    minutes = S.toMinutes(minutes, S.FOCUS_RANGE) ?? p.minutes;
     mode = MODES.includes(mode) ? mode : p.mode;
+    this.stopRest();
     this.setPrefs({ minutes, mode });
     const now = Date.now();
     this.mode = mode;
@@ -270,6 +284,7 @@ class Controller {
 
   back() {
     if (this.running) return;
+    this.stopRest();
     this.screen = 'lobby';
     this.engine = null;
     this.result = null;
@@ -283,11 +298,78 @@ class Controller {
       return this.reveal();
     }
     const p = this.prefs;
-    const items = MINUTES.map(m => ({ label: `${m} 分鐘`, description: m === p.minutes ? '上次選的' : '', minutes: m }));
+    const minutes = [...new Set([...PRESETS, p.minutes])].sort((a, b) => a - b);
+    const items = [
+      ...minutes.map(m => ({ label: `${m} 分鐘`, description: m === p.minutes ? '上次選的' : '', minutes: m })),
+      { label: '自訂…', description: '自己輸入 1～180 分鐘', custom: true },
+    ];
     const pick = await vscode.window.showQuickPick(items, { placeHolder: `這場要專注多久？（偵測方式：${p.mode === 'demo' ? '示範' : 'VS Code'}）` });
     if (!pick) return;
-    this.start(pick.minutes, p.mode);
+    let chosen = pick.minutes;
+    if (pick.custom) {
+      const text = await vscode.window.showInputBox({
+        prompt: '這場要專注幾分鐘？（1～180）',
+        value: String(p.minutes),
+        validateInput: v => (S.toMinutes(v.trim(), S.FOCUS_RANGE) == null ? '請輸入 1 到 180 的整數' : null),
+      });
+      chosen = S.toMinutes(text?.trim(), S.FOCUS_RANGE);
+      if (chosen == null) return;
+    }
+    this.start(chosen, p.mode);
     this.reveal();
+  }
+
+  // ── 休息：開完金庫（或撤退）後進安全屋，時間由主程式算，側邊欄收起來也會倒數 ──
+  restInfo(now = Date.now()) {
+    const r = this.restState;
+    return r && { total: r.total, endsAt: r.endsAt, leftSec: Math.max(0, (r.endsAt - now) / 1000), done: r.done };
+  }
+
+  startRest() {
+    if (this.running || this.screen !== 'result') return false;
+    const total = this.prefs.rest * 60;
+    this.restState = { total, endsAt: Date.now() + total * 1000, done: false };
+    this.screen = 'rest';
+    clearInterval(this.restTimer);
+    this.restTimer = setInterval(() => this.restTick(), 500);
+    this.broadcast({ type: 'rest', rest: this.restInfo() });
+    this.updateStatus();
+    return true;
+  }
+
+  restTick() {
+    const r = this.restState;
+    if (!r || r.done) return;
+    if (Date.now() >= r.endsAt) this.finishRest(false);
+    else this.updateStatus();
+  }
+
+  // skipped：玩家按了「提早結束休息」，就不跳通知
+  finishRest(skipped) {
+    const r = this.restState;
+    if (!r || r.done) return;
+    r.done = true;
+    r.endsAt = Math.min(r.endsAt, Date.now());
+    clearInterval(this.restTimer);
+    this.restTimer = null;
+    this.broadcast({ type: 'rest', rest: this.restInfo(), skipped });
+    this.updateStatus();
+    if (!skipped) {
+      Promise.resolve(vscode.window.showInformationMessage('專注小偷：休息結束，天亮了。準備好再潛入一次了嗎？', '開始行動'))
+        .then(pick => {
+          if (pick !== '開始行動' || this.running) return;
+          const p = this.prefs;
+          this.start(p.minutes, p.mode);
+          this.reveal();
+        })
+        .catch(() => {});
+    }
+  }
+
+  stopRest() {
+    clearInterval(this.restTimer);
+    this.restTimer = null;
+    this.restState = null;
   }
 
   updateStatus() {
@@ -296,6 +378,7 @@ class Controller {
       screen: this.screen,
       hud: this.engine && this.running ? S.snapshot(this.engine).hud : null,
       result: this.result,
+      rest: this.restInfo(),
     });
     this.status.text = st.text;
     this.status.tooltip = st.tooltip;
@@ -304,6 +387,7 @@ class Controller {
 
   dispose() {
     clearInterval(this.timer);
+    clearInterval(this.restTimer);
     this.stopCommits?.();
     this.status?.dispose();
     this.panel?.dispose();

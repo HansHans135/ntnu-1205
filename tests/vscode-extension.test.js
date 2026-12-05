@@ -82,6 +82,8 @@ test('快照與狀態列：潛行、躲藏、警報、心流、結算', () => {
   assert.match(S.statusBar({ screen: 'game', hud: { ...snap.hud, phase: 'sneak', flow: true } }).text, /\$\(flame\)/);
   assert.equal(S.statusBar({ screen: 'result', result: { success: true, coins: 42 } }).text, '$(unlock) 金庫已開啟 +42');
   assert.equal(S.statusBar({ screen: 'lobby' }).text, '$(eye-closed) 專注小偷');
+  assert.equal(S.statusBar({ screen: 'rest', rest: { leftSec: 299.2, done: false } }).text, '$(coffee) 休息 05:00');
+  assert.equal(S.statusBar({ screen: 'rest', rest: { leftSec: 0, done: true } }).text, '$(bell) 休息結束');
   e.abort();
   assert.equal(S.snapshot(e).view.mode, 'result');
 });
@@ -128,6 +130,15 @@ test('建置：engine 轉成 CommonJS 後跟原本的算出一樣的結果', () 
   // webview 用的檔案跟網頁版原檔一致（只多一行註解）
   const copied = readFileSync(new URL('../vscode-extension/media/game/render.js', import.meta.url), 'utf8');
   assert.ok(copied.endsWith(readFileSync(new URL('../src/game/render.js', import.meta.url), 'utf8')));
+});
+
+test('自訂時間：只收範圍內的整數分鐘', () => {
+  assert.equal(S.toMinutes(7, S.FOCUS_RANGE), 7);
+  assert.equal(S.toMinutes('40', S.FOCUS_RANGE), 40);
+  assert.equal(S.toMinutes(180, S.FOCUS_RANGE), 180);
+  for (const bad of [0, 181, 2.5, 'abc', '', null, undefined, -3]) assert.equal(S.toMinutes(bad, S.FOCUS_RANGE), null, String(bad));
+  assert.equal(S.toMinutes(60, S.REST_RANGE), 60);
+  assert.equal(S.toMinutes(61, S.REST_RANGE), null);
 });
 
 test('webview HTML：有 CSP、nonce，腳本是 module', () => {
@@ -285,7 +296,25 @@ test('擴充主程式：示範模式完整跑一場（側邊欄、狀態列、�
   assert.equal(ctx.store['focusThief.stats'].heists, 1);
   assert.match(fake.status.text, /金庫已開啟/);
   assert.match(fake.created.info[0], /金庫已開啟/);
-  assert.deepEqual(ctx.store['focusThief.prefs'], { minutes: 1, mode: 'demo', sound: false });
+  assert.deepEqual(ctx.store['focusThief.prefs'], { minutes: 1, rest: 5, mode: 'demo', sound: false });
+
+  // 休息：設定 1 分鐘 → 進安全屋 → 狀態列倒數 → 時間到跳通知
+  wv.send({ type: 'prefs', prefs: { rest: 1 } });
+  wv.send({ type: 'rest' });
+  assert.equal(ctl.screen, 'rest');
+  const r1 = last(wv.sent, 'rest').rest;
+  assert.equal(r1.total, 60);
+  assert.equal(r1.done, false);
+  assert.equal(fake.status.text, '$(coffee) 休息 01:00');
+  advance(t, 30_000);
+  assert.equal(fake.status.text, '$(coffee) 休息 00:30');
+  advance(t, 31_000);
+  assert.equal(last(wv.sent, 'rest').rest.done, true);
+  assert.equal(fake.status.text, '$(bell) 休息結束');
+  assert.match(fake.created.info.at(-1), /休息結束/);
+  // 側邊欄重新載入也知道正在休息
+  wv.send({ type: 'ready' });
+  assert.equal(last(wv.sent, 'init').screen, 'rest');
 
   wv.send({ type: 'back' });
   assert.equal(last(wv.sent, 'lobby').stats.heists, 1);
@@ -347,8 +376,9 @@ test('擴充主程式：VS Code 模式離開太久被抓、commit 換鑰匙、�
   panel.dispose();
   assert.equal(last(side.sent, 'audio').owner, true);
 
-  // 進行中不能再開一場；撤退
+  // 進行中不能再開一場、不能休息；撤退
   assert.equal(ctl.start(5, 'demo'), false);
+  assert.equal(ctl.startRest(), false);
   await fake.commands.get('focusThief.abort')();
   assert.equal(ctl.screen, 'result');
   const res = last(side.sent, 'result').result;
@@ -358,6 +388,46 @@ test('擴充主程式：VS Code 模式離開太久被抓、commit 換鑰匙、�
   assert.equal(res.keysUsed, 1);
   assert.equal(fake.status.text, '$(circle-slash) 行動中止');
   assert.equal(fake.created.info.length, 0, '撤退不跳通知');
+  // 撤退後也能休息；提早結束不跳通知
+  side.send({ type: 'rest' });
+  assert.equal(ctl.screen, 'rest');
+  side.send({ type: 'rest-skip' });
+  assert.equal(last(side.sent, 'rest').rest.done, true);
+  assert.equal(last(side.sent, 'rest').skipped, true);
+  assert.equal(fake.created.info.length, 0, '提早結束休息不跳通知');
+  // 休息完直接再開一場（自訂 7 分鐘）
+  side.send({ type: 'start', minutes: 7, mode: 'demo' });
+  assert.equal(ctl.screen, 'game');
+  assert.equal(ctl.engine.state.goalSec, 420);
+  assert.equal(ctl.restState, null);
+  ctl.abort();
+  for (const d of ctx.subscriptions) d.dispose?.();
+});
+
+test('擴充主程式：自訂時間不合法就用上次的設定；命令面板可以輸入自訂分鐘', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: T0 });
+  const fake = fakeVscode();
+  const ext = loadExtension(fake);
+  const ctx = makeContext();
+  const ctl = ext.activate(ctx);
+  ctl.setPrefs({ minutes: 40, rest: 12 });
+  assert.deepEqual(ctl.prefs, { minutes: 40, rest: 12, mode: 'vscode', sound: false });
+  ctl.setPrefs({ minutes: 999, rest: 0 });
+  assert.equal(ctl.prefs.minutes, 40);
+  assert.equal(ctl.prefs.rest, 12);
+  ctl.start(999, 'demo');
+  assert.equal(ctl.engine.state.goalSec, 40 * 60, '不合法的分鐘數改用上次的設定');
+  ctl.abort();
+  ctl.back();
+  // 命令面板：選「自訂…」再輸入 33
+  fake.vscode.window.showQuickPick = items => Promise.resolve(items.find(i => i.custom));
+  let validate;
+  fake.vscode.window.showInputBox = opts => { validate = opts.validateInput; return Promise.resolve('33'); };
+  await fake.commands.get('focusThief.start')();
+  assert.equal(ctl.engine.state.goalSec, 33 * 60);
+  assert.equal(validate('0'), '請輸入 1 到 180 的整數');
+  assert.equal(validate('90'), null);
+  ctl.abort();
   for (const d of ctx.subscriptions) d.dispose?.();
 });
 

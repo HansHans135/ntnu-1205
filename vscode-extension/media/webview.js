@@ -2,8 +2,9 @@
 // 這裡收到狀態就交給網頁版同一支 render.js 畫，收到事件就放特效和字幕。
 // ./game/ 底下的檔案由 build.mjs 從網頁版 src/ 複製過來，不要直接改。
 import { createRenderer } from './game/render.js';
+import { createRestScene } from './game/rest.js';
 import { mapTheme } from './game/maps.js';
-import { music, sfx } from './game/music.js';
+import { music, sfx, restMusic } from './game/music.js';
 
 const vscode = acquireVsCodeApi();
 const $ = sel => document.querySelector(sel);
@@ -16,14 +17,17 @@ let resizeQueued = false;
 const queueResize = () => {
   if (resizeQueued) return;
   resizeQueued = true;
-  requestAnimationFrame(() => { resizeQueued = false; renderer.resize(); });
+  requestAnimationFrame(() => { resizeQueued = false; renderer.resize(); if (rest) restScene.resize(); });
 };
 addEventListener('resize', queueResize);
 new ResizeObserver(queueResize).observe(document.body);
 
 const TITLE_VIEW = { mode: 'title', progress: 0, suspicion: 0, phase: 'sneak' };
 let view = TITLE_VIEW;
-let prefs = { minutes: 25, mode: 'vscode', sound: false };
+let prefs = { minutes: 25, rest: 5, mode: 'vscode', sound: false };
+const FOCUS_RANGE = [1, 180];
+const REST_RANGE = [1, 60];
+const inRange = (v, [lo, hi]) => Number.isInteger(v) && v >= lo && v <= hi;
 let settings = { leaveGraceSec: 90, idleMin: 5, countCommits: true };
 let audioOwner = true;  // 側邊欄和大畫面同時開著時，只讓一邊出聲
 let mode = 'vscode';
@@ -43,6 +47,10 @@ function show(name) {
 // ── 大廳 ──
 function syncLobby() {
   $$('#minutes button').forEach(b => b.classList.toggle('on', Number(b.dataset.min) === prefs.minutes));
+  $$('#rests button').forEach(b => b.classList.toggle('on', Number(b.dataset.rest) === prefs.rest));
+  syncCustom('#min-custom', prefs.minutes, '#minutes button', 'min');
+  syncCustom('#rest-custom', prefs.rest, '#rests button', 'rest');
+  $('#rest-go').innerHTML = `休息 ${prefs.rest} 分鐘<span class="arrow"></span>`;
   $$('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === prefs.mode));
   $('#sound').textContent = `音效：${prefs.sound ? '開' : '關'}`;
   $('#rules').textContent = prefs.mode === 'demo'
@@ -69,6 +77,35 @@ $('#minutes').addEventListener('click', e => {
   const b = e.target.closest('[data-min]');
   if (b) { ui(); savePrefs({ minutes: Number(b.dataset.min) }); }
 });
+$('#rests').addEventListener('click', e => {
+  const b = e.target.closest('[data-rest]');
+  if (b) { ui(); savePrefs({ rest: Number(b.dataset.rest) }); }
+});
+
+// 自訂時間：數字不是按鈕上的那幾個，就顯示在輸入框裡、輸入框亮起來（跟網頁版一樣）
+function syncCustom(sel, value, buttons, key) {
+  const el = $(sel);
+  const preset = $$(buttons).some(b => Number(b.dataset[key]) === value);
+  el.classList.toggle('on', !preset);
+  if (document.activeElement !== el) el.value = preset ? '' : String(value);
+}
+function bindCustom(sel, key, range) {
+  const el = $(sel);
+  el.addEventListener('input', () => {
+    const v = Number(el.value);
+    if (inRange(v, range)) savePrefs({ [key]: v });
+  });
+  el.addEventListener('change', () => {
+    const v = Math.round(Number(el.value));
+    if (el.value !== '' && Number.isFinite(v)) savePrefs({ [key]: Math.min(range[1], Math.max(range[0], v)) });
+    el.blur();
+    syncLobby();
+  });
+  el.addEventListener('keydown', e => { if (e.key === 'Enter') el.blur(); });
+}
+bindCustom('#min-custom', 'minutes', FOCUS_RANGE);
+bindCustom('#rest-custom', 'rest', REST_RANGE);
+
 $('#modes').addEventListener('click', e => {
   const b = e.target.closest('[data-mode]');
   if (b) { ui(); savePrefs({ mode: b.dataset.mode }); }
@@ -82,6 +119,10 @@ $('#open-panel').addEventListener('click', () => post({ type: 'openPanel' }));
 $('#start').addEventListener('click', () => { ui(); startClicked(); });
 $('#again').addEventListener('click', () => { ui(); startClicked(); });
 $('#back').addEventListener('click', () => { ui(); post({ type: 'back' }); });
+$('#rest-go').addEventListener('click', () => { ui(); post({ type: 'rest' }); });
+$('#rest-skip').addEventListener('click', () => { ui(); post({ type: 'rest-skip' }); });
+$('#rest-again').addEventListener('click', () => { ui(); startClicked(); });
+$('#rest-back').addEventListener('click', () => { ui(); post({ type: 'back' }); });
 $('#abort').addEventListener('click', () => { ui(); post({ type: 'abort' }); });
 
 function startClicked() {
@@ -244,7 +285,71 @@ function showResult(r, { fresh = true } = {}) {
   }
 }
 
+// ── 休息：安全屋畫面跟網頁版同一支 rest.js，倒數以主程式給的結束時間為準 ──
+const REST_TIPS = [
+  '站起來伸展一下肩膀和脖子。',
+  '喝口水，看看窗外遠方 20 秒。',
+  '跟著圓圈呼吸：吸氣四秒，吐氣六秒。',
+  '這段時間別滑手機，讓大腦真的休息。',
+  '起來走一走，讓血液流回腿上。',
+  '閉上眼睛，聽一下音樂就好。',
+];
+const BREATH_IN = 4, BREATH_OUT = 6;
+const ease = t => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t)));
+const restCanvas = $('#rest-scene');
+const restScene = createRestScene(restCanvas);
+let rest = null; // { total, endsAt, done, tip, tipAt }
+
+function showRest(info, { skipped = false, fresh = true } = {}) {
+  if (!info) return;
+  const entering = !rest || document.body.dataset.screen !== 'rest';
+  rest = { ...(rest || { tip: 0, tipAt: 0 }), total: info.total, endsAt: info.endsAt, done: info.done };
+  show('rest');
+  if (entering) {
+    restScene.resize();
+    music.stop();
+    if (sound() && !info.done) restMusic.start();
+    $('#rest-title').textContent = info.total >= 900 ? '長休息：好好放鬆一下' : '回安全屋喘口氣';
+    $('#rest-tip').textContent = REST_TIPS[0];
+  }
+  $('#rest').classList.toggle('done', info.done);
+  $('#rest-skip').hidden = info.done;
+  $('#rest-again').hidden = !info.done;
+  $('#rest-back').hidden = !info.done;
+  if (info.done) {
+    restMusic.stop();
+    if (fresh && !skipped && sound()) sfx.chime();
+    $('#rest-title').textContent = skipped ? '休息結束' : '天亮了，休息結束';
+    $('#rest-tip').textContent = '準備好了就再潛入一次。';
+  }
+}
+
+function leaveRest() {
+  if (!rest) return;
+  rest = null;
+  restMusic.stop();
+}
+
+function restFrame(dt) {
+  const left = rest.done ? 0 : Math.max(0, (rest.endsAt - Date.now()) / 1000);
+  const progress = rest.total > 0 ? 1 - left / rest.total : 1;
+  const cyc = (performance.now() / 1000) % (BREATH_IN + BREATH_OUT);
+  const inhale = cyc < BREATH_IN;
+  const breath = inhale ? ease(cyc / BREATH_IN) : 1 - ease((cyc - BREATH_IN) / BREATH_OUT);
+  restScene.frame(dt, { progress, breath });
+  put('#rest-time', 'text', fmt(Math.ceil(left)));
+  put('#breath', '--b', breath.toFixed(3));
+  put('#breath-text', 'text', inhale ? '吸氣' : '吐氣');
+  rest.tipAt += dt;
+  if (rest.tipAt > 20 && !rest.done) {
+    rest.tipAt = 0;
+    rest.tip = (rest.tip + 1) % REST_TIPS.length;
+    $('#rest-tip').textContent = REST_TIPS[rest.tip];
+  }
+}
+
 function toLobby(stats) {
+  leaveRest();
   show('lobby');
   view = TITLE_VIEW;
   renderer.reset();
@@ -268,9 +373,11 @@ addEventListener('message', ({ data: m }) => {
       syncLobby();
       if (m.screen === 'game' && m.snap) { show('game'); setupGame(m.mode); applyState(m.snap, m.chips); }
       else if (m.screen === 'result' && m.result) { if (m.snap) view = m.snap.view; showResult(m.result, { fresh: false }); }
+      else if (m.screen === 'rest' && m.rest) showRest(m.rest, { fresh: false });
       else toLobby(m.stats);
       break;
     case 'start':
+      leaveRest();
       prefs = { ...prefs, minutes: m.minutes, mode: m.mode };
       syncLobby();
       renderer.reset();
@@ -292,6 +399,9 @@ addEventListener('message', ({ data: m }) => {
     case 'lobby':
       toLobby(m.stats);
       break;
+    case 'rest':
+      showRest(m.rest, { skipped: m.skipped });
+      break;
     case 'settings':
       settings = { ...settings, ...m.settings };
       renderer.setMap(mapTheme(settings.map));
@@ -300,7 +410,7 @@ addEventListener('message', ({ data: m }) => {
     case 'audio':
       audioOwner = !!m.owner;
       music.setMuted(!sound());
-      if (!sound()) music.stop();
+      if (!sound()) { music.stop(); restMusic.stop(); }
       break;
   }
 });
@@ -310,7 +420,9 @@ let last = performance.now();
 function loop(now) {
   const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
   last = now;
-  renderer.frame(dt, view);
+  // 休息時只畫安全屋，潛行場景先停著
+  if (rest && document.body.dataset.screen === 'rest') restFrame(dt);
+  else renderer.frame(dt, view);
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
