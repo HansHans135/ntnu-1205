@@ -759,7 +759,7 @@ function drawFeed() {
   feedCtx.fillRect(0, c.height - 30, c.width, 30);
   feedCtx.font = '600 17px "JetBrains Mono", monospace';
   feedCtx.fillStyle = feedHands?.side ? '#ff6b7a' : 'rgba(255,190,90,0.95)';
-  feedCtx.fillText(feedHands ? `手${hands.length} Δ${feedHands.d.toFixed(2)} 67:${feedHands.swaps}/${SIX7_SWAPS}` : '手部模型載入中…', 8, c.height - 9);
+  feedCtx.fillText(feedHands ? `手${hands.length} ${feedHands.fps}fps Δ${feedHands.d.toFixed(2)} 67:${feedHands.swaps}/${SIX7_SWAPS}` : '手部模型載入中…', 8, c.height - 9);
   for (const d of feedDets) {
     if (d.label !== 'cell phone' && d.label !== 'person') continue;
     const { originX, originY, width } = d.box;

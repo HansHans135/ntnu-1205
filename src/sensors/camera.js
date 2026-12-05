@@ -21,8 +21,13 @@ const UP_DROP = 0.07;      // 鼻子比平常的位置高出多少（臉長比�
 const SNAP_GAP = 4000;     // 同一類截圖至少隔幾毫秒才考慮一次
 const SNAP_W = 512;
 const HAND_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-const HAND_EVERY = 3;      // 平常每幾次跑一次手部偵測；畫面裡有兩隻手時改成每次都跑，才追得上擺動
+const HAND_EVERY = 2;      // 平常每幾次跑一次手部偵測
+// 畫面裡有兩隻手時進入高頻模式，才追得上 67 的上下擺動：只跑手部模型、間隔最短 HAND_FAST_MS，
+// 最多佔主執行緒 HAND_CPU_SHARE；每 HAND_OBJ_EVERY 次還是跑一次物件辨識，手機偵測不會整個停掉
 const HAND_UP_MS = 1200;   // 最後一次看到兩隻手之後多久還維持高頻偵測
+const HAND_FAST_MS = 40;   // 最快約 25 fps
+const HAND_CPU_SHARE = 0.6;
+const HAND_OBJ_EVERY = 5;
 const SIX7_MS = 3000;      // 在這段時間內
 export const SIX7_SWAPS = 3; // 左右手高低至少交換幾次才算 67（監視器畫面也會顯示）
 const SIX7_AMP = 0.3;      // 兩手高度差超過手掌長度的多少才算「一上一下」
@@ -33,7 +38,7 @@ export function createCameraSensor({ snapshots = true } = {}) {
   video.muted = true;
   video.autoplay = true;
   let stream = null, detector = null, face = null, timer = null, fileset = null, FaceLandmarker = null, hands = null;
-  let handsSeenAt = 0, handFrame = 0, sixSide = 0, sixSwaps = [], sixFired = false;
+  let handsSeenAt = 0, handFrame = 0, sixSide = 0, sixSwaps = [], sixFired = false, handCost = 0, handRuns = [];
   const phoneHist = [];
   const pitchHist = [];
   let frame = 0, lookingUp = false, person = false, lastPerson = 0, startedAt = 0, costAvg = 0, faceLoading = false;
@@ -101,12 +106,14 @@ export function createCameraSensor({ snapshots = true } = {}) {
   function tick() {
     if (!timer) return;
     const t0 = performance.now();
-    detect();
+    const ran = detect();
     const cost = performance.now() - t0;
-    costAvg = costAvg ? costAvg * 0.8 + cost * 0.2 : cost;
-    // 兩手舉起來的時候暫時放寬頻率上限，抓得到 67 的上下擺動
-    const min = handsUp() ? 120 : MIN_INTERVAL;
-    const delay = Math.min(MAX_INTERVAL, Math.max(min, costAvg / CPU_SHARE));
+    if (ran === 'hands') handCost = handCost ? handCost * 0.8 + cost * 0.2 : cost;
+    else costAvg = costAvg ? costAvg * 0.8 + cost * 0.2 : cost;
+    // 兩手舉起來的時候用手部模型自己的花費算間隔，抓得到 67 的上下擺動
+    const delay = handsUp() && !sixFired
+      ? Math.min(MAX_INTERVAL, Math.max(HAND_FAST_MS, handCost / HAND_CPU_SHARE))
+      : Math.min(MAX_INTERVAL, Math.max(MIN_INTERVAL, costAvg / CPU_SHARE));
     out.interval = Math.round(delay);
     timer = setTimeout(tick, delay);
   }
@@ -133,7 +140,7 @@ export function createCameraSensor({ snapshots = true } = {}) {
       .then(h => {
         if (timer === null && out.status !== 'camera') return h.close();
         hands = h;
-        out.hands = { landmarks: [], d: 0, side: 0, swaps: 0 };
+        out.hands = { landmarks: [], d: 0, side: 0, swaps: 0, fps: 0 };
       })
       .catch(() => {});
   }
@@ -149,8 +156,11 @@ export function createCameraSensor({ snapshots = true } = {}) {
       return;
     }
     const now = performance.now();
+    handRuns.push(now);
+    handRuns = handRuns.filter(t => now - t < 1000);
+    const fps = handRuns.length;
     const lms = res.landmarks || [];
-    out.hands = { landmarks: lms, d: 0, side: sixSide, swaps: sixSwaps.filter(t => now - t < SIX7_MS).length };
+    out.hands = { landmarks: lms, d: 0, side: sixSide, swaps: sixSwaps.filter(t => now - t < SIX7_MS).length, fps };
     if (lms.length < 2) return;
     handsSeenAt = lastPerson = now; // 舉著兩隻手的時候人一定在
     const palm = lm => [0, 5, 9, 13, 17].reduce((y, i) => y + lm[i].y, 0) / 5;
@@ -163,7 +173,7 @@ export function createCameraSensor({ snapshots = true } = {}) {
       sixSide = side;
     }
     sixSwaps = sixSwaps.filter(t => now - t < SIX7_MS);
-    out.hands = { landmarks: lms, d, side, swaps: sixSwaps.length };
+    out.hands = { landmarks: lms, d, side, swaps: sixSwaps.length, fps };
     if (sixSwaps.length >= SIX7_SWAPS && !sixFired) {
       sixFired = true;
       out.onSixSeven?.();
@@ -172,9 +182,9 @@ export function createCameraSensor({ snapshots = true } = {}) {
 
   function detect() {
     if (!detector || video.readyState < 2) return;
-    if (hands && !sixFired && (handsUp() || ++handFrame % HAND_EVERY === 0)) {
+    if (hands && !sixFired && (handsUp() ? ++handFrame % HAND_OBJ_EVERY !== 0 : ++handFrame % HAND_EVERY === 0)) {
       checkSixSeven();
-      return;
+      return 'hands';
     }
     // 臉部關鍵點跟物件辨識輪流跑，不會同一次兩個模型一起卡住畫面
     if (face && out.snapping && ++frame % FACE_EVERY === 0) {
