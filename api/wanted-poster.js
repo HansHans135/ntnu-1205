@@ -1,9 +1,11 @@
-// AI 通緝令／逮捕通知單：先用文字模型寫罪名與評語，再用圖片模型把玩家截圖畫成 9:16 海報（IG 限時動態比例）。
+// AI 通緝令／逮捕通知單：先用文字模型寫罪名、代號與評語，再用圖片模型把玩家截圖畫成 9:16 海報（IG 限時動態比例）。
+// 海報風格依這場的玩法挑選（見 _lib/poster-profile.js），每張都不一樣。
 // kind = wanted：行動還在進行（剩一分鐘時產生）；arrest：行動失敗，小偷落網。
 // 統計只接受數字與白名單字串（沿用戰報的 sanitize），截圖只接受 JPEG data URL。
 
 import { readJson, send } from './_lib/http.js';
 import { sanitize } from './heist-report.js';
+import { THEMES, buildProfile, cleanContext, profileLine } from './_lib/poster-profile.js';
 
 const DEFAULT_TEXT_MODEL = 'anthropic/claude-sonnet-5.5';
 const DEFAULT_IMAGE_MODEL = 'google/gemini-3-pro-image';
@@ -54,7 +56,7 @@ async function openrouter(key, body, timeout) {
   return r.json();
 }
 
-export async function writeVerdict(key, s, kind) {
+export async function writeVerdict(key, s, kind, profile) {
   const stats = posterStats(s).map(([k, v]) => `- ${k}：${v}`).join('\n');
   try {
     const data = await openrouter(key, {
@@ -64,48 +66,46 @@ export async function writeVerdict(key, s, kind) {
       messages: [{
         role: 'user',
         content: `你在幫一款專注遊戲寫「${kind === 'arrest' ? '逮捕通知單' : '通緝令'}」上的文字。玩家在現實中專心工作，遊戲裡的小偷才能前進；一分心就會被警衛發現。${kind === 'arrest' ? '這次行動失敗，小偷在金庫前落網了。' : ''}
+這張海報的風格是「${profile.themeName}」，請讓文字也帶一點這個風格的味道。
 根據以下數據，用繁體中文寫：
 1. crime：一個荒謬又貼切的罪名，2～6 個字
-2. comment：一句黑色電影風格、帶點幽默的評語，不超過 22 個字，不要用引號、不要用 emoji
-只回傳 JSON：{"crime":"…","comment":"…"}
+2. alias：這位小偷的江湖代號，2～6 個字，要從他的分心習慣或表現取材，好笑但有氣勢
+3. comment：一句黑色電影風格、帶點幽默的評語，不超過 22 個字，不要用引號、不要用 emoji
+只回傳 JSON：{"crime":"…","alias":"…","comment":"…"}
 
 ${stats}
-- 目前進度：${Math.round(s.focusSec / Math.max(1, s.goalSec) * 100)}%`,
+- 目前進度：${Math.round(s.focusSec / Math.max(1, s.goalSec) * 100)}%
+- 危險等級：${profile.grade}（S 最專心、D 最散漫）
+- 作案時段：${profile.time}${profile.streak >= 2 ? `\n- 已連續 ${profile.streak} 天作案` : ''}`,
       }],
     }, 25000);
     const text = data.choices?.[0]?.message?.content || '';
     const j = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     const crime = String(j.crime || '').trim().slice(0, 8);
     const comment = String(j.comment || '').trim().slice(0, 28);
-    if (crime && comment) return { crime, comment };
+    const alias = String(j.alias || '').trim().slice(0, 8) || profile.alias;
+    if (crime && comment) return { crime, comment, alias };
   } catch { /* 改用模板 */ }
-  return templateVerdict({ ...s, kind });
+  return { ...templateVerdict({ ...s, kind }), alias: profile.alias };
 }
 
-function posterPrompt(s, v, hasUp, kind) {
+export function posterPrompt(s, v, hasUp, kind, p) {
+  const t = THEMES[p.theme];
   const stats = posterStats(s).map(([k, val]) => `${k}　${val}`).join('\n');
-  if (kind === 'arrest') return `Create a vertical 9:16 Instagram story "ARREST NOTICE" in the style of a film-noir police booking document: an official museum-security / police form on off-white paper with a red "CAUGHT" rubber stamp, typewriter fields, paper clip, fingerprint box, and a mugshot with a height-chart background.
-The first attached photo is the suspect: keep the person's face and likeness recognizable and render it as the booking mugshot${hasUp ? '. The second attached photo is evidence of the suspect slacking off: pin it as a smaller "EVIDENCE" surveillance still' : ''}.
+  const progress = Math.round(s.focusSec / Math.max(1, s.goalSec) * 100);
+  const arrest = kind === 'arrest';
+  return `Create a vertical 9:16 Instagram story ${arrest ? '"arrest notice"' : '"wanted poster"'} designed as ${t.style}.
+Mood and lighting: ${p.periodEn}. Hide the heist target, ${p.artifactEn}, somewhere in the composition as a visual motif.
+The first attached photo is the suspect: keep the person's face and likeness recognizable and make it the main ${arrest ? 'mugshot' : 'portrait'}, adapted to this art style${hasUp ? '. The second attached photo shows the same suspect caught slacking off: include it as a smaller inset "evidence" still that fits the style' : ''}.
 Typography must be crisp, correctly spelled and fully legible. Render exactly this text (Traditional Chinese, do not translate or alter characters):
-- Header: "ARRESTED" and below it "逮捕通知單"
-- Next to the mugshot: "嫌犯：專注小偷"
-- Crime line: "罪名：${v.crime}"
-- A stats block with exactly these 4 lines, each shown once (do not repeat or invent stats):
-${stats}
-- Officer's note: 「${v.comment}」
-- Bottom line: "行動進度 ${Math.round(s.focusSec / Math.max(1, s.goalSec) * 100)}%・金庫未開啟"
-- Small footer: "FOCUS THIEF"
-Leave safe margins at the top and bottom (about 12% each) free of important text, as Instagram story UI covers them. No other text, no watermarks.`;
-  return `Create a vertical 9:16 Instagram story "WANTED" poster in the style of an aged sepia film-noir / old-west wanted poster on worn paper, with a museum-heist theme (dark vignette, subtle spotlight, faint vault and laser motifs).
-The first attached photo is the suspect: keep the person's face and likeness recognizable, render them as the main mugshot in a framed portrait in the upper half${hasUp ? '. The second attached photo shows the same suspect caught looking up / slacking off: place it as a smaller inset "surveillance camera still" with a timestamp-style border' : ''}.
-Typography must be crisp, correctly spelled and fully legible. Render exactly this text (Traditional Chinese, do not translate or alter characters):
-- Big header: "WANTED" and below it "通緝"
-- Under the portrait: "專注小偷"
+- Big header: "${t.header}" and below it "${t.sub}"
+- Under the portrait: "專注小偷" and the alias "代號：${v.alias}"
 - Crime line: "罪名：${v.crime}"
 - A stats block with exactly these 4 lines, each shown once (do not repeat or invent stats):
 ${stats}
 - The quote: 「${v.comment}」
-- Bottom reward line: "懸賞 ${s.coins} 金幣"
+- ${arrest ? `Bottom line: "行動進度 ${progress}%・金庫未開啟"` : `Bottom reward line: "懸賞 ${s.coins} 金幣"`}
+- A small info line: "${profileLine(p)}"
 - Small footer: "FOCUS THIEF"
 Leave safe margins at the top and bottom (about 12% each) free of important text, as Instagram story UI covers them. No other text, no watermarks.`;
 }
@@ -126,9 +126,10 @@ export default async function handler(req, res) {
   const kind = raw.kind === 'arrest' ? 'arrest' : 'wanted';
   if (!focusImage) return send(res, 400, { error: 'focusImage required' });
 
-  const verdict = await writeVerdict(key, s, kind);
+  const profile = buildProfile(s, kind, cleanContext(raw.context));
+  const verdict = { ...await writeVerdict(key, s, kind, profile), profile };
   try {
-    const content = [{ type: 'text', text: posterPrompt(s, verdict, !!upImage, kind) }, { type: 'image_url', image_url: { url: focusImage } }];
+    const content = [{ type: 'text', text: posterPrompt(s, verdict, !!upImage, kind, profile) }, { type: 'image_url', image_url: { url: focusImage } }];
     if (upImage) content.push({ type: 'image_url', image_url: { url: upImage } });
     const data = await openrouter(key, {
       model: process.env.OPENROUTER_IMAGE_MODEL || DEFAULT_IMAGE_MODEL,

@@ -2,8 +2,14 @@
 
 import { posterStats, templateVerdict } from '../../api/wanted-poster.js';
 import { sanitize } from '../../api/heist-report.js';
+import { THEMES, buildProfile, cleanContext, profileLine } from '../../api/_lib/poster-profile.js';
 
-export async function fetchWanted({ kind = 'wanted', stats, focusImage, upImage }, timeoutMs = 100000) {
+// 作案情境：時間、連續天數、隨機種子。同一個 seed 前後端會挑到同一個主題
+export function posterContext(streak, now = new Date()) {
+  return { hour: now.getHours(), minute: now.getMinutes(), streak, seed: Math.floor(Math.random() * 1_000_000) };
+}
+
+export async function fetchWanted({ kind = 'wanted', stats, focusImage, upImage, context }, timeoutMs = 100000) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   let verdict = null;
@@ -11,15 +17,21 @@ export async function fetchWanted({ kind = 'wanted', stats, focusImage, upImage 
     const r = await fetch('/api/wanted-poster', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kind, stats, focusImage, upImage }),
+      body: JSON.stringify({ kind, stats, focusImage, upImage, context }),
       signal: ctl.signal,
     });
     const data = await r.json().catch(() => ({}));
-    if (data.crime) verdict = { crime: data.crime, comment: data.comment };
+    if (data.crime && data.profile?.theme && THEMES[data.profile.theme]) {
+      verdict = { crime: data.crime, comment: data.comment, alias: data.alias, profile: data.profile };
+    }
     if (!r.ok || !data.image) throw new Error(`HTTP ${r.status}`);
     return { image: data.image, ...verdict, source: 'ai' };
   } catch {
-    verdict ||= templateVerdict({ ...sanitize(stats), kind });
+    if (!verdict) {
+      const s = sanitize(stats);
+      const profile = buildProfile(s, kind, cleanContext(context));
+      verdict = { ...templateVerdict({ ...s, kind }), alias: profile.alias, profile };
+    }
     const image = await drawPoster({ kind, stats, focusImage, upImage, ...verdict });
     return { image, ...verdict, source: 'template' };
   } finally {
@@ -35,9 +47,11 @@ const loadImage = src => new Promise((resolve, reject) => {
 });
 
 // 1080×1920 的離線版通緝令／逮捕通知單
-export async function drawPoster({ kind = 'wanted', stats, focusImage, upImage, crime, comment }) {
+export async function drawPoster({ kind = 'wanted', stats, focusImage, upImage, crime, comment, alias, profile }) {
   const arrest = kind === 'arrest';
   const s = sanitize(stats);
+  const p = profile || buildProfile(s, kind, cleanContext({}));
+  const t = THEMES[p.theme];
   const W = 1080, H = 1920;
   const c = document.createElement('canvas');
   c.width = W;
@@ -45,13 +59,14 @@ export async function drawPoster({ kind = 'wanted', stats, focusImage, upImage, 
   const g = c.getContext('2d');
   await document.fonts?.ready;
   const serif = '"Noto Serif TC", "Songti TC", serif';
-  const ink = '#2a1d10';
+  const ink = t.ink;
+  const [ir, ig, ib] = [1, 3, 5].map(i => parseInt(t.ink.slice(i, i + 2), 16));
 
-  // 舊紙：底色、斑駁、暗角
-  g.fillStyle = '#d8c39a';
+  // 紙：主題底色、斑駁、暗角
+  g.fillStyle = t.paper;
   g.fillRect(0, 0, W, H);
   for (let i = 0; i < 900; i++) {
-    g.fillStyle = `rgba(${90 + Math.random() * 60},${60 + Math.random() * 40},20,${Math.random() * 0.06})`;
+    g.fillStyle = `rgba(${ir},${ig},${ib},${Math.random() * 0.05})`;
     const r = 4 + Math.random() * 60;
     g.beginPath();
     g.arc(Math.random() * W, Math.random() * H, r, 0, Math.PI * 2);
@@ -71,10 +86,12 @@ export async function drawPoster({ kind = 'wanted', stats, focusImage, upImage, 
   g.fillStyle = ink;
   g.textAlign = 'center';
   g.textBaseline = 'alphabetic';
-  g.font = `900 ${arrest ? 160 : 190}px ${serif}`;
-  g.fillText(arrest ? 'ARRESTED' : 'WANTED', W / 2, 400, W - 200);
-  g.font = `900 72px ${serif}`;
-  g.fillText(arrest ? '逮捕通知單' : '通 緝', W / 2, 490);
+  g.font = `900 ${t.header.length > 7 ? 140 : 190}px ${serif}`;
+  g.fillText(t.header, W / 2, 400, W - 200);
+  g.fillStyle = t.accent;
+  g.font = `900 64px ${serif}`;
+  g.fillText(t.sub, W / 2, 490, W - 200);
+  g.fillStyle = ink;
 
   // 主照片：棕褐色調
   const px = 190, py = 540, pw = W - 380, ph = 520;
@@ -88,7 +105,7 @@ export async function drawPoster({ kind = 'wanted', stats, focusImage, upImage, 
     g.beginPath();
     g.rect(px, py, pw, ph);
     g.clip();
-    g.filter = 'sepia(0.85) contrast(1.1) brightness(0.95)';
+    g.filter = t.photo;
     g.drawImage(img, px + (pw - dw) / 2, py + (ph - dh) / 2, dw, dh);
     g.restore();
   }
@@ -105,6 +122,20 @@ export async function drawPoster({ kind = 'wanted', stats, focusImage, upImage, 
     g.fillText('落網', 0, 32);
     g.restore();
   }
+  // 危險等級徽章
+  g.save();
+  g.translate(px + pw - 30, py + 40);
+  g.rotate(0.18);
+  g.strokeStyle = g.fillStyle = t.accent;
+  g.lineWidth = 6;
+  g.beginPath(); g.arc(0, 0, 66, 0, Math.PI * 2); g.stroke();
+  g.textAlign = 'center';
+  g.font = `900 78px ${serif}`;
+  g.fillText(p.grade, 0, 26);
+  g.font = `600 20px ${serif}`;
+  g.fillText('危險等級', 0, -38);
+  g.restore();
+
   // 抬頭截圖：監視器畫面小框
   if (upImage) {
     const img = await loadImage(upImage);
@@ -127,13 +158,17 @@ export async function drawPoster({ kind = 'wanted', stats, focusImage, upImage, 
   g.textAlign = 'center';
   g.fillStyle = ink;
   g.font = `900 84px ${serif}`;
-  g.fillText('專注小偷', W / 2, 1165);
+  g.fillText('專注小偷', W / 2, 1150);
+  g.fillStyle = t.accent;
+  g.font = `600 40px ${serif}`;
+  g.fillText(`代號：${alias || p.alias}`, W / 2, 1206);
+  g.fillStyle = ink;
   g.font = `600 46px ${serif}`;
-  g.fillText(`罪名：${crime}`, W / 2, 1238);
+  g.fillText(`罪名：${crime}`, W / 2, 1270);
 
   g.font = `600 36px ${serif}`;
   posterStats(s).forEach(([k, v], i) => {
-    const y = 1315 + i * 52;
+    const y = 1335 + i * 50;
     g.textAlign = 'left';
     g.fillText(k, 200, y);
     g.textAlign = 'right';
@@ -145,8 +180,10 @@ export async function drawPoster({ kind = 'wanted', stats, focusImage, upImage, 
   g.fillText(`「${comment}」`, W / 2, 1560, W - 200);
 
   g.font = `900 ${arrest ? 52 : 64}px ${serif}`;
-  g.fillText(arrest ? `行動進度 ${Math.round(s.focusSec / Math.max(1, s.goalSec) * 100)}%・金庫未開啟` : `懸賞 ${s.coins} 金幣`, W / 2, 1660, W - 200);
-  g.font = '500 26px "JetBrains Mono", monospace';
-  g.fillText('FOCUS THIEF', W / 2, 1720);
+  g.fillText(arrest ? `行動進度 ${Math.round(s.focusSec / Math.max(1, s.goalSec) * 100)}%・金庫未開啟` : `懸賞 ${s.coins} 金幣`, W / 2, 1640, W - 200);
+  g.font = `500 26px ${serif}`;
+  g.fillText(profileLine(p), W / 2, 1694, W - 200);
+  g.font = '500 22px "JetBrains Mono", monospace';
+  g.fillText(`FOCUS THIEF · ${t.name}`, W / 2, 1726);
   return c.toDataURL('image/jpeg', 0.9);
 }

@@ -103,7 +103,7 @@ test('wanted-poster 先寫罪名評語，再用 9:16 呼叫圖片模型；逮捕
     sent.push(body);
     const message = body.modalities
       ? { content: '', images: [{ image_url: { url: 'data:image/png;base64,iVBOR' } }] }
-      : { content: '好的：{"crime":"偷看手機","comment":"他的手機比金庫還亮。"}' };
+      : { content: '好的：{"crime":"偷看手機","alias":"藍光怪盜","comment":"他的手機比金庫還亮。"}' };
     return new Response(JSON.stringify({ model: 'm', choices: [{ message }] }), { status: 200 });
   };
   try {
@@ -118,7 +118,8 @@ test('wanted-poster 先寫罪名評語，再用 9:16 呼叫圖片模型；逮捕
     assert.deepEqual(sent[1].image_config, { aspect_ratio: '9:16' });
     const parts = sent[1].messages[0].content;
     assert.equal(parts.filter(p => p.type === 'image_url').length, 2);
-    assert.match(parts[0].text, /ARRESTED[\s\S]*罪名：偷看手機[\s\S]*滑手機 40 秒[\s\S]*40%/);
+    assert.match(parts[0].text, /代號：[\s\S]*罪名：偷看手機[\s\S]*滑手機 40 秒[\s\S]*40%[\s\S]*危險等級/);
+    assert.ok(out.profile?.theme && out.alias, '回傳主題與代號給前端');
   } finally {
     globalThis.fetch = orig;
     delete process.env.OPENROUTER_API_KEY;

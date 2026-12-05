@@ -7,7 +7,7 @@ import { createPhoneSensor } from './sensors/phone.js';
 import { loadStats, recordSession, currentStreak } from './services/storage.js';
 import { reportPayload, fetchReport } from './services/report.js';
 import { startCommitWatcher } from './services/github.js';
-import { fetchWanted } from './services/wanted.js';
+import { fetchWanted, posterContext } from './services/wanted.js';
 import QRCode from 'qrcode';
 
 const $ = sel => document.querySelector(sel);
@@ -278,7 +278,8 @@ function makePoster(kind) {
   const stats = { ...reportPayload(s), coins: s.finished ? s.coins : computeCoins({ ...s, success: false }) };
   const p = { kind, status: 'pending', result: null };
   poster = p;
-  fetchWanted({ kind, stats, focusImage: snaps.focus, upImage: snaps.up }).then(r => {
+  const context = posterContext(currentStreak(loadStats()));
+  fetchWanted({ kind, stats, focusImage: snaps.focus, upImage: snaps.up, context }).then(r => {
     if (poster !== p) return;
     p.status = 'done';
     p.result = r;
@@ -294,7 +295,10 @@ function syncPoster() {
   if (!poster) return;
   const done = poster.status === 'done';
   box.classList.toggle('pending', !done);
-  $('#res-poster-label').textContent = done ? POSTER_LABEL[poster.kind] : `${POSTER_LABEL[poster.kind]}製作中…`;
+  const r = poster.result;
+  $('#res-poster-label').textContent = done
+    ? `${POSTER_LABEL[poster.kind]}・${r.profile?.themeName ?? ''}${r.alias ? `\n代號 ${r.alias}` : ''}`
+    : `${POSTER_LABEL[poster.kind]}製作中…`;
   const img = $('#res-poster-img');
   if (done) img.src = poster.result.image;
   else img.removeAttribute('src');

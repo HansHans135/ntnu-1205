@@ -313,6 +313,7 @@ kbd { font-family: var(--mono); font-size: 10px; padding: 2px 5px; border: 1px s
 .poster-thumb:hover img { border-color: var(--amber); transform: translateY(-2px); }
 .poster-thumb.pending img { animation: pulse 1.6s ease-in-out infinite; }
 .poster-thumb.pending { cursor: default; }
+.poster-thumb .label { white-space: pre-line; text-align: center; line-height: 1.6; letter-spacing: 0.1em; }
 @keyframes pulse { 50% { opacity: 0.35; } }
 .poster-view {
   position: fixed; inset: 0; z-index: 10; pointer-events: auto;
