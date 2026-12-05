@@ -1,0 +1,4 @@
+# 用 vsce 打包時排除（build.mjs --vsix 只會包 package.json、README.md、extension.js、lib、out、media）
+.vscode/**
+build.mjs
+*.vsix

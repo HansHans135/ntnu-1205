@@ -1,0 +1,70 @@
+{
+  "name": "focus-thief",
+  "displayName": "專注小偷 Focus Thief",
+  "description": "你越專心寫程式，小偷越接近金庫。離開 VS Code 太久、發呆太久，警衛就會起疑；commit 會換成鑰匙。",
+  "version": "0.1.0",
+  "publisher": "ntnu-1205",
+  "icon": "media/icon.png",
+  "repository": { "type": "git", "url": "https://github.com/HansHans135/ntnu-1205" },
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Other"],
+  "keywords": ["focus", "pomodoro", "game", "專注", "番茄鐘"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        { "id": "focusThief", "title": "專注小偷", "icon": "media/activity.svg" }
+      ]
+    },
+    "views": {
+      "focusThief": [
+        { "type": "webview", "id": "focusThief.game", "name": "潛入行動" }
+      ]
+    },
+    "commands": [
+      { "command": "focusThief.start", "title": "開始行動", "category": "專注小偷" },
+      { "command": "focusThief.abort", "title": "撤退（中止這場）", "category": "專注小偷" },
+      { "command": "focusThief.openPanel", "title": "在編輯器開大畫面", "category": "專注小偷" },
+      { "command": "focusThief.show", "title": "打開側邊欄", "category": "專注小偷" }
+    ],
+    "configuration": {
+      "title": "專注小偷",
+      "properties": {
+        "focusThief.leaveGraceSeconds": {
+          "type": "number",
+          "default": 90,
+          "minimum": 10,
+          "description": "離開 VS Code（去查文件、回訊息）幾秒內不算分心。超過就算切出去，警衛會起疑。"
+        },
+        "focusThief.idleMinutes": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "description": "在 VS Code 裡幾分鐘完全沒動（沒打字、沒移動游標、沒捲動、沒用終端機）就算發呆。"
+        },
+        "focusThief.countCommits": {
+          "type": "boolean",
+          "default": true,
+          "description": "這場行動中在本機做的 git commit 會在背景換成鑰匙，快被抓時自動替你引開警衛。"
+        },
+        "focusThief.map": {
+          "type": "string",
+          "default": "museum",
+          "enum": ["museum", "bank", "palace", "lab", "space", "chalet"],
+          "enumDescriptions": ["午夜美術館", "黃金銀行", "紫禁古宮", "霓虹實驗室", "軌道太空站", "雪山別墅"],
+          "description": "潛入的地圖（只換場景外觀）。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "node build.mjs",
+    "build": "node build.mjs",
+    "package": "node build.mjs --vsix"
+  }
+}

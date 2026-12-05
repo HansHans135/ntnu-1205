@@ -1,0 +1,385 @@
+// VS Code 擴充套件（vscode-extension/）的測試。
+// 純邏輯直接測；extension.js 用一個假的 vscode 模組載入，模擬側邊欄、狀態列、時間，完整跑幾場。
+import { test, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { createEngine } from '../src/game/engine.js';
+import { build, toCjs } from '../vscode-extension/build.mjs';
+
+const require = createRequire(import.meta.url);
+build(); // 產生 out/engine.cjs、out/loot.cjs、media/game/（extension.js 會用到）
+const { FocusWatcher } = require('../vscode-extension/lib/watch.js');
+const S = require('../vscode-extension/lib/session.js');
+const { countNewCommits } = require('../vscode-extension/lib/commits.js');
+const { renderHtml } = require('../vscode-extension/lib/html.js');
+
+const T0 = Date.UTC(2026, 11, 5, 12, 0, 0);
+
+test('偵測：離開 VS Code 寬限內不算，超過才算切出去', () => {
+  const w = new FocusWatcher({ leaveGraceSec: 90, idleSec: 300, now: T0 });
+  w.windowFocus(false, T0);
+  assert.equal(w.signals(T0 + 60_000).appSwitch, false);
+  assert.match(w.chips(T0 + 60_000)[0].text, /離開 VS Code 60 秒・30 秒內回來不算/);
+  assert.equal(w.signals(T0 + 91_000).appSwitch, true);
+  assert.deepEqual(w.chips(T0 + 91_000), [{ text: '離開 VS Code', tone: 'hot' }]);
+  // 離開期間不算發呆
+  assert.equal(w.signals(T0 + 400_000).away, false);
+  w.windowFocus(true, T0 + 400_000);
+  assert.deepEqual(w.signals(T0 + 400_000), { phone: false, noise: false, appSwitch: false, away: false });
+});
+
+test('偵測：在 VS Code 裡太久沒動算發呆，有動就重新計時', () => {
+  const w = new FocusWatcher({ leaveGraceSec: 90, idleSec: 300, now: T0 });
+  assert.equal(w.signals(T0 + 299_000).away, false);
+  assert.match(w.chips(T0 + 280_000)[0].text, /一陣子沒動了/);
+  assert.equal(w.signals(T0 + 301_000).away, true);
+  w.activity(T0 + 301_000);
+  assert.equal(w.signals(T0 + 302_000).away, false);
+  // 新的一場重新計時
+  w.reset(T0 + 900_000);
+  assert.equal(w.signals(T0 + 901_000).away, false);
+});
+
+test('偵測：示範模式只看按鈕，不看 VS Code', () => {
+  const w = new FocusWatcher({ now: T0 });
+  w.windowFocus(false, T0);
+  assert.equal(w.signals(T0 + 999_000, 'demo').appSwitch, false);
+  w.demo('phone', true);
+  assert.equal(w.signals(T0, 'demo').phone, true);
+  assert.deepEqual(w.chips(T0, 'demo'), [{ text: '手機', tone: 'hot' }]);
+  w.demo('nope', true);
+  w.clearDemo();
+  assert.equal(w.signals(T0, 'demo').phone, false);
+});
+
+test('commit：只算這場開始後的，同一個 hash 只算一次', () => {
+  const seen = new Set();
+  const commits = [
+    { hash: 'a', commitDate: new Date(T0 + 5000) },
+    { hash: 'b', authorDate: new Date(T0 + 1000) },
+    { hash: 'old', commitDate: new Date(T0 - 60_000) },
+    { hash: 'nodate' },
+  ];
+  assert.equal(countNewCommits(commits, T0, seen), 2);
+  assert.equal(countNewCommits(commits, T0, seen), 0);
+  assert.equal(countNewCommits([{ hash: 'c', commitDate: new Date(T0 + 9000) }, ...commits], T0, seen), 1);
+});
+
+test('快照與狀態列：潛行、躲藏、警報、心流、結算', () => {
+  const e = createEngine({ goalSec: 60, mode: 'vscode' });
+  e.tick(10, {});
+  let snap = S.snapshot(e);
+  assert.equal(snap.view.mode, 'game');
+  assert.ok(Math.abs(snap.view.progress - 10 / 60) < 1e-9);
+  assert.equal(S.statusBar({ screen: 'game', hud: snap.hud }).text, '$(eye) 00:10 / 01:00');
+  e.tick(2, { appSwitch: true });
+  snap = S.snapshot(e);
+  const st = S.statusBar({ screen: 'game', hud: snap.hud });
+  assert.equal(st.tone, 'warning');
+  assert.match(st.text, /懷疑度/);
+  assert.equal(S.statusBar({ screen: 'game', hud: { ...snap.hud, phase: 'alarm' } }).tone, 'error');
+  assert.match(S.statusBar({ screen: 'game', hud: { ...snap.hud, phase: 'sneak', flow: true } }).text, /\$\(flame\)/);
+  assert.equal(S.statusBar({ screen: 'result', result: { success: true, coins: 42 } }).text, '$(unlock) 金庫已開啟 +42');
+  assert.equal(S.statusBar({ screen: 'lobby' }).text, '$(eye-closed) 專注小偷');
+  e.abort();
+  assert.equal(S.snapshot(e).view.mode, 'result');
+});
+
+test('戰績：金幣、成功次數、連續天數、最多 30 場、戰利品', () => {
+  const day = d => new Date(2026, 11, d, 20, 0, 0);
+  const r = { success: true, focusSec: 1500, caught: 0, coins: 120, commits: 2 };
+  let { stats, streakUp, isNewLoot } = S.applyResult(undefined, r, { now: day(4), lootId: 'night-vase' });
+  assert.equal(stats.coins, 120);
+  assert.equal(stats.heists, 1);
+  assert.equal(stats.streak, 1);
+  assert.equal(streakUp, true);
+  assert.equal(isNewLoot, true);
+  ({ stats, isNewLoot } = S.applyResult(stats, r, { now: day(5), lootId: 'night-vase' }));
+  assert.equal(stats.streak, 2);
+  assert.equal(isNewLoot, false);
+  assert.equal(stats.loot['night-vase'].count, 2);
+  // 同一天再一場不會再加連續天數；太短（不到 1 分鐘）也不算
+  ({ stats, streakUp } = S.applyResult(stats, { ...r, success: false, focusSec: 30, coins: 0 }, { now: day(5) }));
+  assert.equal(streakUp, false);
+  assert.equal(stats.heists, 2);
+  assert.equal(S.currentStreak(stats, day(6)), 2);
+  assert.equal(S.currentStreak(stats, day(8)), 0, '斷掉就顯示 0');
+  for (let i = 0; i < 40; i++) ({ stats } = S.applyResult(stats, r, { now: day(5) }));
+  assert.equal(stats.sessions.length, 30);
+  const lobby = S.lobbyStats(stats, 16, day(5));
+  assert.equal(lobby.loot, 1);
+  assert.equal(lobby.lootTotal, 16);
+  assert.equal(lobby.focusMin, Math.floor(stats.totalFocusSec / 60));
+});
+
+test('建置：engine 轉成 CommonJS 後跟原本的算出一樣的結果', () => {
+  const cjs = require('../vscode-extension/out/engine.cjs');
+  const run = mod => {
+    const e = mod.createEngine({ goalSec: 120, mode: 'demo', random: () => 0.1 });
+    for (let i = 0; i < 400; i++) e.tick(0.1, { phone: i % 50 < 12 });
+    e.addCommits(2);
+    for (let i = 0; i < 2000 && !e.state.finished; i++) e.tick(0.1, {});
+    return { coins: e.state.coins, caught: e.state.caught, guards: e.state.guards, flowSec: Math.round(e.state.flowSec) };
+  };
+  assert.deepEqual(run(cjs), run({ createEngine }));
+  assert.throws(() => toCjs("import x from './y.js';\nexport const a = 1;", 'x.js'), /import/);
+  assert.throws(() => toCjs('export default 1;', 'x.js'), /export/);
+  // webview 用的檔案跟網頁版原檔一致（只多一行註解）
+  const copied = readFileSync(new URL('../vscode-extension/media/game/render.js', import.meta.url), 'utf8');
+  assert.ok(copied.endsWith(readFileSync(new URL('../src/game/render.js', import.meta.url), 'utf8')));
+});
+
+test('webview HTML：有 CSP、nonce，腳本是 module', () => {
+  const html = renderHtml({ cspSource: 'https://res.test', asUri: p => `https://res.test/media/${p}`, nonce: 'N0NCE', kind: 'panel' });
+  assert.match(html, /Content-Security-Policy/);
+  assert.match(html, /script-src 'nonce-N0NCE' https:\/\/res\.test/);
+  assert.match(html, /<script type="module" nonce="N0NCE" src="https:\/\/res\.test\/media\/webview\.js">/);
+  assert.match(html, /<body class="panel"/);
+  assert.doesNotMatch(html, /unsafe-eval/);
+});
+
+// ── 假的 vscode：只做 extension.js 用到的部分 ──
+function makeEvent() {
+  const fns = new Set();
+  const event = fn => { fns.add(fn); return { dispose: () => fns.delete(fn) }; };
+  event.fire = data => { for (const fn of [...fns]) fn(data); };
+  return event;
+}
+
+function fakeVscode({ config = {}, git = null } = {}) {
+  const ev = {};
+  const E = name => (ev[name] ||= makeEvent());
+  const status = { text: '', tooltip: '', command: null, backgroundColor: undefined, show() {}, dispose() {} };
+  const commands = new Map();
+  const created = { panels: [], views: [], info: [], executed: [] };
+  const makeWebview = () => {
+    const onMsg = makeEvent();
+    return {
+      options: null, html: '', cspSource: 'https://res.test', sent: [],
+      asWebviewUri: uri => ({ toString: () => `https://res.test${uri.path}` }),
+      postMessage(m) { this.sent.push(m); return Promise.resolve(true); },
+      onDidReceiveMessage: onMsg,
+      send: m => onMsg.fire(m),
+    };
+  };
+  const vscode = {
+    StatusBarAlignment: { Left: 1, Right: 2 },
+    ViewColumn: { Active: -1 },
+    ThemeColor: class { constructor(id) { this.id = id; } },
+    Uri: { joinPath: (base, ...parts) => ({ path: [base.path, ...parts].join('/') }) },
+    window: {
+      state: { focused: true },
+      createStatusBarItem: () => status,
+      registerWebviewViewProvider(id, provider) { created.provider = provider; created.viewId = id; return { dispose() {} }; },
+      createWebviewPanel(id, title) {
+        const disposed = makeEvent();
+        const panel = { id, title, webview: makeWebview(), onDidDispose: disposed, reveal() { this.revealed = true; }, dispose: () => disposed.fire() };
+        created.panels.push(panel);
+        return panel;
+      },
+      showInformationMessage: m => { created.info.push(m); return Promise.resolve(); },
+      showQuickPick: items => Promise.resolve(items.find(i => i.minutes === 1)),
+      onDidChangeWindowState: E('windowState'),
+      onDidChangeTextEditorSelection: E('selection'),
+      onDidChangeTextEditorVisibleRanges: E('visible'),
+      onDidChangeActiveTextEditor: E('editor'),
+      onDidChangeActiveTerminal: E('terminal'),
+      onDidOpenTerminal: E('openTerminal'),
+    },
+    workspace: {
+      getConfiguration: () => ({ get: (k, d) => (k in config ? config[k] : d) }),
+      onDidChangeConfiguration: E('config'),
+      onDidChangeTextDocument: E('text'),
+    },
+    commands: {
+      registerCommand: (id, fn) => { commands.set(id, fn); return { dispose() {} }; },
+      executeCommand: (id, ...a) => { created.executed.push(id); return Promise.resolve(commands.get(id)?.(...a)); },
+    },
+    debug: { onDidStartDebugSession: E('debug'), onDidChangeActiveDebugSession: E('debugActive') },
+    extensions: { getExtension: id => (id === 'vscode.git' && git ? { isActive: true, exports: { getAPI: () => git } } : undefined) },
+  };
+  // 開一個側邊欄 webview
+  const openView = () => {
+    const disposed = makeEvent();
+    const view = { webview: makeWebview(), onDidDispose: disposed, dispose: () => disposed.fire() };
+    created.provider.resolveWebviewView(view);
+    created.views.push(view);
+    return view;
+  };
+  return { vscode, ev, status, commands, created, openView };
+}
+
+function loadExtension(fake) {
+  const Module = require('node:module');
+  const resolve = Module._resolveFilename;
+  Module._resolveFilename = function (request, ...rest) {
+    return request === 'vscode' ? 'vscode' : resolve.call(this, request, ...rest);
+  };
+  require.cache.vscode = { id: 'vscode', filename: 'vscode', loaded: true, exports: fake.vscode };
+  const path = require.resolve('../vscode-extension/extension.js');
+  delete require.cache[path];
+  try {
+    return require(path);
+  } finally {
+    Module._resolveFilename = resolve;
+  }
+}
+
+function makeContext() {
+  const store = {};
+  return {
+    subscriptions: [],
+    extensionUri: { path: '/ext' },
+    globalState: { get: (k, d) => (k in store ? store[k] : d), update: (k, v) => { store[k] = v; return Promise.resolve(); } },
+    store,
+  };
+}
+
+const last = (sent, type) => [...sent].reverse().find(m => m.type === type);
+// 假時鐘一次跳很多時，Date 會直接跳到終點；一次走 100 毫秒，才跟真的 setInterval 一樣
+const advance = (t, ms) => { for (let i = 0; i < ms / 100; i++) t.mock.timers.tick(100); };
+const flush = () => new Promise(r => setImmediate(r));
+
+test('擴充主程式：示範模式完整跑一場（側邊欄、狀態列、分心、結算、回大廳）', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: T0 });
+  const fake = fakeVscode();
+  const ext = loadExtension(fake);
+  const ctx = makeContext();
+  const ctl = ext.activate(ctx);
+  assert.equal(fake.created.viewId, 'focusThief.game');
+  assert.equal(fake.status.text, '$(eye-closed) 專注小偷');
+  for (const id of ['focusThief.start', 'focusThief.abort', 'focusThief.openPanel', 'focusThief.show']) assert.ok(fake.commands.has(id), id);
+
+  const view = fake.openView();
+  const wv = view.webview;
+  assert.match(wv.html, /<script type="module"/);
+  assert.equal(wv.options.enableScripts, true);
+  wv.send({ type: 'ready' });
+  const init = last(wv.sent, 'init');
+  assert.equal(init.screen, 'lobby');
+  assert.equal(init.stats.lootTotal, 16);
+  assert.equal(init.audioOwner, true);
+
+  wv.send({ type: 'start', minutes: 1, mode: 'demo' });
+  assert.deepEqual(last(wv.sent, 'start'), { type: 'start', mode: 'demo', minutes: 1 });
+  advance(t, 5000);
+  assert.match(fake.status.text, /^\$\(eye\) 00:0[45] \/ 01:00/);
+  assert.ok(last(wv.sent, 'state').snap.hud.focusSec >= 4.5);
+
+  // 示範按鈕：假裝滑手機 → 懷疑度上升、躲起來、狀態列變黃
+  wv.send({ type: 'demo', signal: 'phone', on: true });
+  advance(t, 2500);
+  assert.ok(wv.sent.some(m => m.type === 'event' && m.name === 'hide'));
+  assert.equal(last(wv.sent, 'state').chips[0].text, '手機');
+  assert.equal(fake.status.backgroundColor?.id, 'statusBarItem.warningBackground');
+  wv.send({ type: 'demo', signal: 'phone', on: false });
+
+  for (let i = 0; i < 120 && ctl.screen === 'game'; i++) advance(t, 1000);
+  assert.equal(ctl.screen, 'result');
+  const res = last(wv.sent, 'result');
+  assert.equal(res.result.success, true);
+  assert.ok(res.result.coins > 0);
+  assert.ok(res.result.loot?.name);
+  assert.equal(res.stats.heists, 1);
+  assert.equal(ctx.store['focusThief.stats'].heists, 1);
+  assert.match(fake.status.text, /金庫已開啟/);
+  assert.match(fake.created.info[0], /金庫已開啟/);
+  assert.deepEqual(ctx.store['focusThief.prefs'], { minutes: 1, mode: 'demo', sound: false });
+
+  wv.send({ type: 'back' });
+  assert.equal(last(wv.sent, 'lobby').stats.heists, 1);
+  assert.equal(fake.status.text, '$(eye-closed) 專注小偷');
+  for (const d of ctx.subscriptions) d.dispose?.();
+});
+
+test('擴充主程式：VS Code 模式離開太久被抓、commit 換鑰匙、大畫面接手出聲、撤退', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: T0 });
+  const commits = [];
+  const repoChanged = makeEvent();
+  const git = { repositories: [{ state: { onDidChange: repoChanged }, log: async () => commits }], onDidOpenRepository: makeEvent() };
+  const fake = fakeVscode({ config: { leaveGraceSeconds: 10 }, git });
+  const ext = loadExtension(fake);
+  const ctx = makeContext();
+  const ctl = ext.activate(ctx);
+  const side = fake.openView().webview;
+  side.send({ type: 'ready' });
+  assert.equal(last(side.sent, 'init').settings.leaveGraceSec, 10);
+
+  side.send({ type: 'start', minutes: 25, mode: 'vscode' });
+  await flush(); // 等 Git API 接上
+  advance(t, 3000);
+
+  // 推了一個 commit：repo 狀態變了 → 讀 log → 換成鑰匙（背景安靜進行）
+  commits.unshift({ hash: 'c1', commitDate: new Date(Date.now()) });
+  repoChanged.fire();
+  advance(t, 900);
+  await flush();
+  assert.equal(ctl.engine.state.commits, 1);
+  assert.equal(ctl.engine.state.keys, 1);
+
+  // 切出 VS Code：寬限 10 秒內不算
+  fake.ev.windowState.fire({ focused: false });
+  advance(t, 8000);
+  assert.equal(ctl.engine.state.suspicion, 0);
+  assert.match(last(side.sent, 'state').chips[0].text, /離開 VS Code 8 秒/);
+  // 超過寬限：懷疑度飆升，先自動用掉鑰匙，再被抓
+  for (let i = 0; i < 80 && !ctl.engine.state.caught; i++) advance(t, 100);
+  assert.ok(side.sent.some(m => m.type === 'event' && m.name === 'key-auto'));
+  assert.equal(ctl.engine.state.caught, 1);
+  assert.equal(fake.status.backgroundColor?.id, 'statusBarItem.errorBackground');
+  // 回到 VS Code
+  fake.ev.windowState.fire({ focused: true });
+  advance(t, 4000);
+  assert.equal(ctl.watcher.signals(Date.now()).appSwitch, false);
+
+  // 打開大畫面：大畫面出聲，側邊欄安靜
+  await fake.commands.get('focusThief.openPanel')();
+  const panel = fake.created.panels[0];
+  panel.webview.send({ type: 'ready' });
+  assert.equal(last(panel.webview.sent, 'init').screen, 'game');
+  assert.equal(last(panel.webview.sent, 'init').audioOwner, true);
+  assert.equal(last(side.sent, 'audio').owner, false);
+  // 再按一次只會把大畫面叫到前面
+  await fake.commands.get('focusThief.openPanel')();
+  assert.equal(fake.created.panels.length, 1);
+  assert.equal(panel.revealed, true);
+  panel.dispose();
+  assert.equal(last(side.sent, 'audio').owner, true);
+
+  // 進行中不能再開一場；撤退
+  assert.equal(ctl.start(5, 'demo'), false);
+  await fake.commands.get('focusThief.abort')();
+  assert.equal(ctl.screen, 'result');
+  const res = last(side.sent, 'result').result;
+  assert.equal(res.success, false);
+  assert.equal(res.loot, null);
+  assert.equal(res.commits, 1);
+  assert.equal(res.keysUsed, 1);
+  assert.equal(fake.status.text, '$(circle-slash) 行動中止');
+  assert.equal(fake.created.info.length, 0, '撤退不跳通知');
+  for (const d of ctx.subscriptions) d.dispose?.();
+});
+
+test('擴充主程式：命令面板開始行動、設定改了馬上生效', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: T0 });
+  const config = { idleMinutes: 5 };
+  const fake = fakeVscode({ config });
+  const ext = loadExtension(fake);
+  const ctl = ext.activate(makeContext());
+  await fake.commands.get('focusThief.start')();
+  assert.equal(ctl.screen, 'game');
+  assert.equal(ctl.engine.state.goalSec, 60, '假的 QuickPick 選了 1 分鐘');
+  assert.ok(fake.created.executed.includes('workbench.view.extension.focusThief'));
+  config.idleMinutes = 1;
+  fake.ev.config.fire({ affectsConfiguration: s => s === 'focusThief' });
+  assert.equal(ctl.watcher.idleSec, 60);
+  // 打字算有在動；1 分鐘沒動就算發呆
+  advance(t, 30_000);
+  fake.ev.text.fire({ contentChanges: [{}], document: { uri: { scheme: 'file' } } });
+  advance(t, 59_000);
+  assert.equal(ctl.watcher.signals(Date.now()).away, false);
+  advance(t, 2000);
+  assert.equal(ctl.watcher.signals(Date.now()).away, true);
+  ctl.abort();
+});

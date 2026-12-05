@@ -21,3 +21,8 @@ desktop.ini
 # ── MediaPipe wasm（從 node_modules 自動複製）──
 public/mediapipe/
 test-results/
+
+# ── VS Code 擴充套件：build.mjs 產生的檔案 ──
+vscode-extension/media/game/
+vscode-extension/out/
+*.vsix
