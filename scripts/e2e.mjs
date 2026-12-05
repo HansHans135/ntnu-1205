@@ -92,7 +92,15 @@ try {
   // 金庫密碼鎖：先故意按錯一次（指針不在區域時點擊），再全部對準
   await page.waitForSelector('#vault-game:not([hidden])', { timeout: 5000 });
   check(await page.evaluate(() => !window.__ft.vault.inZone()), '密碼鎖一開始指針不在金色區域');
-  await page.click('#vault-game');
+  // 在頁面裡同一個時間點確認指針不在區域再點下去；用 page.click 的話，檢查到點擊之間指針可能剛好轉進金色區域，測試會偶爾失敗
+  await page.evaluate(() => new Promise(resolve => {
+    const step = () => {
+      if (window.__ft.vault.inZone()) return requestAnimationFrame(step);
+      document.querySelector('#vault-game').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      resolve();
+    };
+    step();
+  }));
   check(await page.evaluate(() => window.__ft.vault.state.misses === 1), '密碼鎖沒對準算失手');
   await sleep(700);
   await page.screenshot({ path: `${OUT}/06a-vault-lock.png` });
