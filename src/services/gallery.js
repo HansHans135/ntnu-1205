@@ -3,14 +3,18 @@
 
 const DB = 'focus-thief';
 const STORE = 'posters';
+// 第 2 版多一個 relics（現實戰利品，見 relics.js），兩邊共用同一個資料庫
+const STORES = [STORE, 'relics'];
 const MAX = 60; // 超過就刪掉最舊的
 
 let dbp = null;
 function db() {
   if (!dbp) {
     dbp = new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB, 1);
-      req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' });
+      const req = indexedDB.open(DB, 2);
+      req.onupgradeneeded = () => {
+        for (const name of STORES) if (!req.result.objectStoreNames.contains(name)) req.result.createObjectStore(name, { keyPath: 'id' });
+      };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
@@ -19,10 +23,10 @@ function db() {
   return dbp;
 }
 
-function run(mode, fn) {
+export function run(mode, fn, store = STORE) {
   return db().then(d => new Promise((resolve, reject) => {
-    const tx = d.transaction(STORE, mode);
-    const out = fn(tx.objectStore(STORE));
+    const tx = d.transaction(store, mode);
+    const out = fn(tx.objectStore(store));
     tx.oncomplete = () => resolve(out?.result);
     tx.onerror = () => reject(tx.error);
   }));

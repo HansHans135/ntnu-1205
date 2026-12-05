@@ -17,6 +17,7 @@ import { reportPayload, fetchReport } from './services/report.js';
 import { startCommitWatcher } from './services/github.js';
 import { fetchWanted, posterContext, stampArrest } from './services/wanted.js';
 import { savePoster, listPosters, deletePoster, countPosters } from './services/gallery.js';
+import { RELIC_MIN_FOCUS, prepPhoto, claimRelic, listRelics, deleteRelic } from './services/relics.js';
 import { ACHIEVEMENTS, loadAchievements, unlockAchievements } from './services/achievements.js';
 import QRCode from 'qrcode';
 
@@ -48,6 +49,7 @@ let poster = null;  // 通緝令／逮捕通知單：{ id, at, kind, status, res
 let viewing = null; // 全螢幕檢視中的海報：{ id?, kind, image }
 let vault = null;   // 金庫密碼鎖小遊戲：{ lock, resolve, ending }
 let rest = null;    // 休息時間：{ total, left, done, timers }
+let relic = null;   // 這場的現實戰利品：{ status: 'ask' | 'busy' | 'done', style, stream? }
 
 const canvas = $('#scene');
 const renderer = createRenderer(canvas);
@@ -548,6 +550,7 @@ function openPosterView(entry, fromGallery = false) {
   a.download = `focus-thief-${entry.kind}.${image.startsWith('data:image/png') ? 'png' : 'jpg'}`;
   $('#poster-share').hidden = !navigator.canShare;
   $('#poster-delete').hidden = !fromGallery;
+  $('#poster-view').classList.toggle('square', !!entry.relic);
   $('#poster-view').hidden = false;
 }
 
@@ -815,7 +818,10 @@ async function endHeist(success) {
     saveLoot(r.col);
     loot = { item, isNew: r.isNew };
   }
-  result = { payload: reportPayload(s), streakUp, stats, achievements, lock, loot, career };
+  result = { payload: reportPayload(s), streakUp, stats, achievements, lock, loot, career, relicStats: { focusSec: s.focusSec, caught: s.caught } };
+  closeRelicCam();
+  // 打開金庫或至少專心一段時間，才能帶走一件現實戰利品
+  relic = success || s.focusSec >= RELIC_MIN_FOCUS ? { status: 'ask', style: relic?.style || 'art' } : null;
   if (screen !== 'game') return;
   music.setTension(0);
   music.setFlow(false);
@@ -1001,6 +1007,7 @@ function openArchive(tab = archiveTab) {
   for (const el of $$('[data-panel]')) el.hidden = el.dataset.panel !== tab;
   renderAchievements();
   renderLoot();
+  listRelics().then(renderRelics);
   listPosters().then(renderPosters);
 }
 
@@ -1050,6 +1057,103 @@ function renderLoot() {
   }
 }
 
+// ── 現實戰利品：結算時拍照／上傳，收藏櫃裡跟金庫寶物放一起 ──
+const RELIC_STAGE = { identify: 'AI 鑑定中…', draw: '新寶物！正在繪製收藏圖…' };
+function showRelic() {
+  const box = $('#res-relic');
+  box.hidden = !relic;
+  if (!relic) return;
+  $('#relic-ask').hidden = relic.status !== 'ask';
+  $('#relic-busy').hidden = relic.status !== 'busy';
+  $('#relic-done').hidden = relic.status !== 'done';
+  for (const b of $$('[data-relic-style]')) b.setAttribute('aria-checked', String(b.dataset.relicStyle === relic.style));
+}
+
+async function takeRelic(src) {
+  if (relic?.status !== 'ask') return;
+  const r = relic;
+  let photo;
+  try {
+    photo = await prepPhoto(src);
+  } catch {
+    $('#relic-ask p').textContent = '這張照片讀不出來，換一張試試。';
+    return;
+  }
+  r.status = 'busy';
+  $('#relic-photo').src = photo.image;
+  $('#relic-stage').textContent = '比對收藏櫃…';
+  showRelic();
+  const { relic: item, isNew, via } = await claimRelic({
+    photo, style: r.style, stats: result.relicStats,
+    onStage: st => { if (relic === r) $('#relic-stage').textContent = RELIC_STAGE[st]; },
+  });
+  if (relic !== r) return;
+  r.status = 'done';
+  const rar = RARITY[item.rarity] || RARITY.common;
+  $('#res-relic').style.setProperty('--rar', rar.color);
+  $('#relic-img').src = item.image;
+  $('#relic-name').textContent = item.name;
+  $('#relic-tag').textContent = isNew ? '現實戰利品・新收藏' : via === 'photo' ? '現實戰利品・同一張照片' : '現實戰利品・AI 認出同類';
+  $('#relic-rarity').textContent = isNew ? `${rar.name}${via === 'offline' ? '・離線鑑定' : ''}` : `收藏 ×${item.count}`;
+  $('#relic-desc').textContent = item.desc;
+  showRelic();
+  if (isNew) sfx.achievement();
+}
+
+// 手機直接開相機；電腦開一個鏡頭預覽視窗
+async function openRelicCam() {
+  if (isTouch || !navigator.mediaDevices?.getUserMedia) return $('#relic-capture').click();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+    relic.stream = stream;
+    const v = $('#relic-video');
+    v.srcObject = stream;
+    await v.play();
+    $('#relic-cam').hidden = false;
+  } catch {
+    $('#relic-file').click(); // 沒有鏡頭或被拒絕就改成選檔案
+  }
+}
+
+function closeRelicCam() {
+  relic?.stream?.getTracks().forEach(t => t.stop());
+  if (relic) relic.stream = null;
+  $('#relic-video').srcObject = null;
+  $('#relic-cam').hidden = true;
+}
+
+function snapRelic() {
+  const v = $('#relic-video');
+  if (!v.videoWidth) return;
+  const c = document.createElement('canvas');
+  c.width = v.videoWidth;
+  c.height = v.videoHeight;
+  c.getContext('2d').drawImage(v, 0, 0);
+  closeRelicCam();
+  takeRelic(c);
+}
+
+function renderRelics(list) {
+  $('#relic-count').textContent = list.length ? String(list.length) : '';
+  $('#relic-empty').hidden = list.length > 0;
+  const grid = $('#relic-grid');
+  grid.innerHTML = '';
+  for (const r of list) {
+    const rar = RARITY[r.rarity] || RARITY.common;
+    const card = document.createElement('button');
+    card.className = 'loot-card relic-card';
+    card.style.setProperty('--rar', rar.color);
+    card.innerHTML = '<img alt="" loading="lazy" /><b></b><span class="rar mono"></span><p></p>';
+    // 名字、說明來自 AI，一律用 textContent
+    card.querySelector('img').src = r.image;
+    card.querySelector('b').textContent = r.name;
+    card.querySelector('.rar').textContent = `${rar.name} · ×${r.count}`;
+    card.querySelector('p').textContent = r.desc;
+    card.addEventListener('click', () => openPosterView({ id: r.id, kind: 'relic', image: r.image, relic: true }, true));
+    grid.append(card);
+  }
+}
+
 function renderAchievements() {
   const got = loadAchievements();
   $('#tab-achv-count').textContent = `${Object.keys(got).length}/${ACHIEVEMENTS.length}`;
@@ -1080,10 +1184,12 @@ function renderPosters(list) {
 
 async function removeViewing() {
   if (!viewing?.id) return;
-  await deletePoster(viewing.id);
+  const wasRelic = viewing.relic;
+  await (wasRelic ? deleteRelic(viewing.id) : deletePoster(viewing.id));
   $('#poster-view').hidden = true;
   viewing = null;
-  renderPosters(await listPosters());
+  if (wasRelic) renderRelics(await listRelics());
+  else renderPosters(await listPosters());
 }
 
 // ── 金幣商店：外觀與道具 ──
@@ -1211,6 +1317,7 @@ function showResult(success) {
   showStage(result.career.stage, s);
   $('#res-rest').innerHTML = `休息 ${breakLength() / 60} 分鐘<span class="arrow"></span>`;
   showLoot(result.loot);
+  showRelic();
   $('#res-achv').innerHTML = '';
   if (result.achievements.length) {
     appendAchievements(result.achievements);
@@ -1256,6 +1363,7 @@ function narrate() {
 }
 
 function goHome() {
+  closeRelicCam();
   prepToken++;
   typing++;
   stopRest();
@@ -1674,6 +1782,9 @@ const actions = {
   'poster-share': sharePoster,
   'poster-close': () => { $('#poster-view').hidden = true; },
   'poster-delete': removeViewing,
+  'relic-camera': () => openRelicCam(),
+  'relic-snap': snapRelic,
+  'relic-cam-close': closeRelicCam,
   qr: toggleQr,
   mute: () => {
     prefs.muted = !prefs.muted;
@@ -1689,6 +1800,19 @@ document.addEventListener('click', e => {
   actions[b.dataset.action]?.();
 });
 
+$$('[data-relic-style]').forEach(b => b.addEventListener('click', () => {
+  if (!relic) return;
+  sfx.ui();
+  relic.style = b.dataset.relicStyle;
+  showRelic();
+}));
+for (const sel of ['#relic-file', '#relic-capture']) {
+  $(sel).addEventListener('change', e => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (f) takeRelic(f);
+  });
+}
 $$('[data-tab]').forEach(b => b.addEventListener('click', () => { sfx.ui(); openArchive(b.dataset.tab); }));
 $$('[data-shop-tab]').forEach(b => b.addEventListener('click', () => { sfx.ui(); openShop(b.dataset.shopTab); }));
 $('#screen-shop').addEventListener('click', e => {
@@ -1736,6 +1860,7 @@ addEventListener('keydown', e => {
   }
   if (k === 'escape' && (screen === 'briefing' || screen === 'archive' || screen === 'shop' || screen === 'route')) goHome();
   if (k === 'escape' && !$('#poster-view').hidden) $('#poster-view').hidden = true;
+  if (k === 'escape' && !$('#relic-cam').hidden) closeRelicCam();
 });
 addEventListener('keyup', e => {
   const k = e.key.toLowerCase();

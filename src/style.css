@@ -391,6 +391,41 @@ kbd { font-family: var(--mono); font-size: 10px; padding: 2px 5px; border: 1px s
 .loot-card p { font-size: 12px; line-height: 1.5; color: var(--dim); }
 .loot-card.locked b { color: var(--dim); }
 .loot-card.locked canvas { filter: brightness(0) invert(0.22); opacity: 0.6; }
+.loot-head { display: flex; align-items: baseline; gap: 8px; font-family: var(--serif); font-size: 16px; letter-spacing: 0.12em; margin: 4px 0 6px; }
+.loot-head b { font-size: 11px; font-weight: 400; color: var(--dim); }
+.relic-grid { margin-bottom: 8px; }
+.relic-grid ~ .loot-head { margin-top: 22px; }
+.relic-grid:empty { display: none; }
+#relic-empty { padding: 4px 0 20px; }
+.relic-card { text-align: left; cursor: pointer; transition: border-color 0.2s, transform 0.2s; }
+.relic-card:hover { border-color: var(--rar); transform: translateY(-2px); }
+.relic-card img { width: 100%; aspect-ratio: 1; object-fit: contain; display: block; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.5)); }
+
+/* 現實戰利品：結算時拍照／上傳 */
+.res-relic { padding: 12px 16px; border: 1px solid var(--line); border-left: 3px solid var(--rar, var(--amber)); background: rgba(235, 229, 214, 0.04); }
+.res-relic[hidden], .res-relic [hidden] { display: none !important; }
+.relic-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.relic-ask > div:first-child { flex: 1 1 220px; }
+.relic-ask p { font-size: 13px; line-height: 1.6; color: var(--dim); margin-top: 4px; }
+.relic-style { display: flex; border: 1px solid var(--line); }
+.relic-style button { padding: 8px 12px; font-size: 13px; letter-spacing: 0.08em; color: var(--dim); }
+.relic-style button[aria-checked="true"] { background: rgba(217, 164, 65, 0.18); color: var(--amber-2); }
+.relic-btns { display: flex; gap: 8px; }
+.relic-btns label { cursor: pointer; }
+.relic-busy { display: flex; align-items: center; gap: 16px; }
+.relic-busy img { width: 64px; height: 64px; object-fit: cover; flex: none; border: 1px solid var(--line-2); animation: relic-scan 1.2s ease-in-out infinite alternate; }
+.relic-busy span { font-size: 13px; letter-spacing: 0.12em; color: var(--amber-2); }
+@keyframes relic-scan { from { filter: grayscale(1) brightness(0.8); } to { filter: none; } }
+.relic-done { display: flex; gap: 16px; align-items: center; animation: rise-in 0.5s both; }
+.relic-done img { width: 72px; height: 72px; object-fit: contain; flex: none; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.5)); }
+.relic-done b { display: block; font-size: 18px; letter-spacing: 0.08em; color: var(--rar); margin: 2px 0; }
+.relic-done .rar { font-size: 11px; letter-spacing: 0.15em; color: var(--rar); }
+.relic-done p { font-size: 13px; color: var(--dim); margin-top: 4px; }
+.relic-cam { position: fixed; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; background: rgba(8, 7, 6, 0.92); }
+.relic-cam[hidden] { display: none; }
+.relic-cam video { width: min(480px, 100%); aspect-ratio: 1; object-fit: cover; border: 1px solid var(--line-2); transform: scaleX(-1); }
+.relic-cam p { font-size: 12px; letter-spacing: 0.15em; }
+.poster-view.square img { aspect-ratio: 1; width: min(420px, 100%); background: radial-gradient(circle, rgba(217, 164, 65, 0.15), transparent 70%); }
 .res-achv span { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; font-size: 13px; letter-spacing: 0.08em; border: 1px solid rgba(217, 164, 65, 0.5); background: rgba(40, 28, 6, 0.55); color: var(--amber-2); animation: rise-in 0.5s both; }
 .res-achv span:nth-child(2) { animation-delay: 0.15s; }
 .res-achv span:nth-child(3) { animation-delay: 0.3s; }

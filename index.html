@@ -201,6 +201,11 @@
             <p class="empty" id="poster-empty">還沒有通緝令。用鏡頭模式並開啟「AI 通緝令」，行動結束時就會收進這裡。</p>
           </div>
           <div data-panel="loot">
+            <h3 class="loot-head">現實戰利品<b class="mono" id="relic-count"></b></h3>
+            <p class="loot-note">專注結束後拍下桌上陪你奮鬥的東西，AI 會鑑定、取名，收進這裡。同一類東西再拍一次就 ×1。</p>
+            <div class="loot-grid relic-grid" id="relic-grid"></div>
+            <p class="empty" id="relic-empty">還沒有現實戰利品。專心一場之後，在結算畫面拍一張桌上的東西試試看。</p>
+            <h3 class="loot-head">金庫寶物</h3>
             <p class="loot-note">每次打開金庫都會抽一件戰利品。專心越久、整場零被抓，越容易開出稀有和傳說。</p>
             <div class="loot-grid" id="loot-grid"></div>
           </div>
@@ -343,6 +348,37 @@
             <p id="res-loot-desc"></p>
           </div>
         </div>
+        <!-- 現實戰利品：拍下或上傳桌上的一樣東西，AI 鑑定取名後收進收藏櫃 -->
+        <div class="res-relic" id="res-relic" hidden>
+          <div class="relic-ask" id="relic-ask">
+            <div>
+              <span class="label">現實戰利品</span>
+              <p>把桌上陪你專心的一樣東西偷回家：拍一張，AI 鑑定、取名，收進收藏櫃。</p>
+            </div>
+            <div class="relic-style" role="radiogroup" aria-label="收藏風格">
+              <button role="radio" data-relic-style="art" aria-checked="true">風格化</button>
+              <button role="radio" data-relic-style="cutout" aria-checked="false">摳圖</button>
+            </div>
+            <div class="relic-btns">
+              <button class="btn primary" data-action="relic-camera">拍照</button>
+              <label class="btn">上傳<input type="file" accept="image/*" id="relic-file" hidden /></label>
+              <input type="file" accept="image/*" capture="environment" id="relic-capture" hidden />
+            </div>
+          </div>
+          <div class="relic-busy" id="relic-busy" hidden>
+            <img id="relic-photo" alt="" />
+            <span class="mono" id="relic-stage">鑑定中…</span>
+          </div>
+          <div class="relic-done" id="relic-done" hidden>
+            <img id="relic-img" alt="" />
+            <div>
+              <span class="label" id="relic-tag">現實戰利品</span>
+              <b id="relic-name"></b>
+              <span class="rar mono" id="relic-rarity"></span>
+              <p id="relic-desc"></p>
+            </div>
+          </div>
+        </div>
         <div class="report-row">
           <article class="report">
             <header><span class="label">行動戰報</span><span class="badge mono" id="res-source"></span></header>
@@ -414,6 +450,16 @@
       <button class="btn" data-action="poster-share" id="poster-share">分享</button>
       <button class="btn ghost" data-action="poster-delete" id="poster-delete" hidden>刪除</button>
       <button class="btn ghost" data-action="poster-close">關閉</button>
+    </div>
+  </div>
+
+  <!-- 現實戰利品：電腦上用鏡頭拍照 -->
+  <div class="relic-cam" id="relic-cam" hidden>
+    <video id="relic-video" playsinline muted></video>
+    <p class="mono dim">把東西放在畫面中間</p>
+    <div class="poster-actions">
+      <button class="btn primary" data-action="relic-snap">拍下</button>
+      <button class="btn ghost" data-action="relic-cam-close">取消</button>
     </div>
   </div>
 

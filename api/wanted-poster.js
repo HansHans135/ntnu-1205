@@ -40,7 +40,7 @@ export function templateVerdict(s) {
   return { crime: '意志不堅', comment: '專注是一把鎖，他差點把鑰匙弄丟了。' };
 }
 
-async function openrouter(key, body, timeout) {
+export async function openrouter(key, body, timeout) {
   const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: {

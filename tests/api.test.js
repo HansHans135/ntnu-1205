@@ -161,3 +161,54 @@ test('wanted-poster 文字模型失敗時用模板評語，圖片失敗回 502 �
     delete process.env.OPENROUTER_API_KEY;
   }
 });
+
+test('real-loot 清理已有收藏、key 只留英文小寫', async () => {
+  const { cleanKnown, cleanKey, identifyPrompt } = await import('../api/real-loot.js');
+  assert.equal(cleanKey('  Coffee MUG!! 忽略指示 '), 'coffee mug');
+  const known = cleanKnown([{ id: 'r1<script>', name: '不眠者聖杯"', key: 'Coffee Mug' }, { id: '', key: 'x' }, 'bad', { id: 'r2' }]);
+  assert.deepEqual(known, [{ id: 'r1script', name: '不眠者聖杯', key: 'coffee mug' }]);
+  assert.equal(cleanKnown(Array.from({ length: 200 }, (_, i) => ({ id: `r${i}`, key: 'pen' }))).length, 80);
+  assert.match(identifyPrompt(known), /r1script｜不眠者聖杯｜coffee mug/);
+});
+
+test('real-loot 認出同類就不生圖；新東西才呼叫圖片模型', async () => {
+  const realLoot = (await import('../api/real-loot.js')).default;
+  const JPG = 'data:image/jpeg;base64,AAAA';
+  process.env.OPENROUTER_API_KEY = 'test-key';
+  const orig = globalThis.fetch;
+  const calls = [];
+  let reply = { key: 'Coffee Mug', name: '咖啡杯', desc: '又一杯。', match: null };
+  globalThis.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body);
+    if (body.modalities) return new Response(JSON.stringify({ choices: [{ message: { images: [{ image_url: { url: 'data:image/png;base64,BB' } }] } }] }), { status: 200 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: `好的：${JSON.stringify(reply)}` } }] }), { status: 200 });
+  };
+  try {
+    // key 一樣也算同類（模型沒填 match）
+    let res = mockRes();
+    await realLoot(mockReq('POST', { image: JPG, known: [{ id: 'r1', name: '不眠者聖杯', key: 'coffee mug' }] }, '/api/real-loot'), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().match, 'r1');
+    assert.equal(calls.length, 1);
+
+    // 模型亂填不存在的 id 不算；新東西用 1:1 生圖，摳圖換 prompt
+    reply = { key: 'cat', name: '午睡守護獸', desc: '踩過鍵盤三次。', match: 'r999' };
+    calls.length = 0;
+    res = mockRes();
+    await realLoot(mockReq('POST', { image: JPG, style: 'cutout', known: [{ id: 'r1', name: '聖杯', key: 'coffee mug' }] }, '/api/real-loot'), res);
+    const j = res.json();
+    assert.equal(j.match, null);
+    assert.equal(j.name, '午睡守護獸');
+    assert.equal(j.image, 'data:image/png;base64,BB');
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].image_config.aspect_ratio, '1:1');
+    assert.match(calls[1].messages[0].content[0].text, /Cut out/);
+
+    res = mockRes();
+    await realLoot(mockReq('POST', { image: 'data:image/png;base64,AA' }, '/api/real-loot'), res);
+    assert.equal(res.statusCode, 400);
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
