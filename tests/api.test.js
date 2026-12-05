@@ -223,3 +223,30 @@ test('real-loot 認出同類就不生圖；新東西才呼叫圖片模型', asyn
     globalThis.fetch = orig;
   }
 });
+
+test('AI 回英文就當作失敗：戰報回 502、鑑定回 502，前端改用離線版', async () => {
+  const { isChinese } = await import('../api/_lib/lang.js');
+  assert.equal(isChinese('小偷今晚推了 3 個 commit，警衛全倒。'), true);
+  assert.equal(isChinese('The thief slipped past the guards.'), false);
+  assert.equal(isChinese(''), false);
+  assert.equal(isChinese('不眠者聖杯'), true);
+
+  process.env.OPENROUTER_API_KEY = 'test-key';
+  const orig = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: 'The heist went smoothly. Great job!' } }] }), { status: 200 });
+  try {
+    const res = mockRes();
+    await handler(mockReq('POST', { success: true, focusSec: 60, goalSec: 60 }), res);
+    assert.equal(res.statusCode, 502);
+
+    const realLoot = (await import('../api/real-loot.js')).default;
+    globalThis.fetch = async () => new Response(JSON.stringify({ choices: [{ message: { content: '{"key":"mug","name":"Sleepless Grail","desc":"Another cup.","match":null}' } }] }), { status: 200 });
+    const r2 = mockRes();
+    await realLoot(mockReq('POST', { image: 'data:image/jpeg;base64,AAAA' }, '/api/real-loot'), r2);
+    assert.equal(r2.statusCode, 502);
+    assert.ok(!r2.json().name);
+  } finally {
+    globalThis.fetch = orig;
+    delete process.env.OPENROUTER_API_KEY;
+  }
+});

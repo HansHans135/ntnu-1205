@@ -4,6 +4,7 @@
 
 import { readJson, send } from './_lib/http.js';
 import { cleanImage, openrouter } from './wanted-poster.js';
+import { isChinese } from './_lib/lang.js';
 
 const DEFAULT_TEXT_MODEL = 'anthropic/claude-sonnet-5.5';
 const DEFAULT_IMAGE_MODEL = 'google/gemini-3-pro-image';
@@ -55,6 +56,8 @@ async function identify(key, image, known) {
   const text = data.choices?.[0]?.message?.content || '';
   const j = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
   const out = { key: cleanKey(j.key) || 'mystery', name: str(j.name, 10), desc: str(j.desc, 28), match: null };
+  // 名字和說明要是中文；模型回英文就當作鑑定失敗，前端會改用離線名字
+  if (!isChinese(out.name) || !isChinese(out.desc)) throw new Error('not chinese');
   // match 只能是清單裡的 id；模型沒填但 key 一模一樣也算同一類
   out.match = known.find(k => k.id === j.match)?.id || known.find(k => k.key === out.key && out.key !== 'mystery')?.id || null;
   return out;

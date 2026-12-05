@@ -4,6 +4,7 @@
 // 統計只接受數字與白名單字串（沿用戰報的 sanitize），截圖只接受 JPEG data URL。
 
 import { readJson, send } from './_lib/http.js';
+import { isChinese } from './_lib/lang.js';
 import { sanitize } from './heist-report.js';
 import { THEMES, buildProfile, cleanContext, profileLine } from './_lib/poster-profile.js';
 
@@ -83,8 +84,9 @@ ${stats}
     const j = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
     const crime = String(j.crime || '').trim().slice(0, 8);
     const comment = String(j.comment || '').trim().slice(0, 28);
-    const alias = String(j.alias || '').trim().slice(0, 8) || profile.alias;
-    if (crime && comment) return { crime, comment, alias };
+    const alias = String(j.alias || '').trim().slice(0, 8);
+    // 模型回英文就改用模板（海報上要印繁體中文）
+    if (isChinese(crime) && isChinese(comment)) return { crime, comment, alias: isChinese(alias) ? alias : profile.alias };
   } catch { /* 改用模板 */ }
   return { ...templateVerdict({ ...s, kind }), alias: profile.alias };
 }

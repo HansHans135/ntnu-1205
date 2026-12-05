@@ -2,6 +2,7 @@
 // 只接受數字與白名單字串，避免使用者把任意文字塞進 prompt。
 
 import { readJson, send } from './_lib/http.js';
+import { isChinese } from './_lib/lang.js';
 
 const DEFAULT_MODEL = 'anthropic/claude-sonnet-5.5';
 const MODES = { camera: '鏡頭模式', phone: '手機蓋下模式', demo: '示範模式' };
@@ -78,6 +79,7 @@ export default async function handler(req, res) {
     const data = await r.json();
     const text = data.choices?.[0]?.message?.content?.trim();
     if (!text) return send(res, 502, { error: 'empty completion' });
+    if (!isChinese(text)) return send(res, 502, { error: 'not chinese' }); // 前端會改用模板
     return send(res, 200, { text, model: data.model });
   } catch (e) {
     return send(res, 502, { error: String(e.message || e) });

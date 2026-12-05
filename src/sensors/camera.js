@@ -67,8 +67,8 @@ export function createCameraSensor({ snapshots = true } = {}) {
       const vision = await import('@mediapipe/tasks-vision');
       const { FilesetResolver, ObjectDetector } = vision;
       FaceLandmarker = vision.FaceLandmarker;
-      loadHands(vision.HandLandmarker);
       fileset = await FilesetResolver.forVisionTasks(WASM_PATH);
+      loadHands(vision.HandLandmarker); // 要等 fileset 準備好，不然手部模型會因為 fileset 是 null 而載入失敗
       const opts = delegate => ({
         baseOptions: { modelAssetPath: MODEL_URL, delegate },
         runningMode: 'VIDEO',
