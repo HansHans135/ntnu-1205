@@ -2,7 +2,7 @@
 // 座標系：虛擬高度 720 單位，地板在 y = FLOOR。x 為世界座標，鏡頭跟著小偷走。
 
 import { MAPS } from './maps.js';
-import { pickLine } from './chatter.js';
+import { pickLine, pickGuard } from './chatter.js';
 
 const V_H = 720;
 const FLOOR = 540;
@@ -121,6 +121,7 @@ export function createRenderer(canvas) {
     wasAlert: false,
     wasAlarm: false,
     recentLines: [],
+    guardInfo: pickGuard(), // 主警衛的名字與個性（每場隨機）
   };
   let onLightning = null;
 
@@ -1162,8 +1163,9 @@ export function createRenderer(canvas) {
   // ── 警衛自言自語（台詞在 src/game/chatter.js，各地圖專屬台詞在 theme.lines）──
   function say(target, kind) {
     if (!target) return;
-    const text = pickLine(kind, { extra: theme.lines || [], recent: st.recentLines });
-    st.talk = { target, text, kind, t: 0, life: 3.2 + text.length * 0.09 };
+    const info = target === 'primary' ? st.guardInfo : target.info;
+    const text = pickLine(kind, { guard: info, extra: theme.lines || [], recent: st.recentLines });
+    st.talk = { target, text, kind, name: info?.name || '', t: 0, life: 3.2 + text.length * 0.09 };
   }
 
   function guardList() {
@@ -1231,9 +1233,9 @@ export function createRenderer(canvas) {
       if (cur && ctx.measureText(cur + ch).width > maxW && !'，。！？、…）」'.includes(ch)) { lines.push(cur); cur = ch; } else cur += ch;
     }
     if (cur) lines.push(cur);
-    const lh = 20, padX = 12, padY = 9;
+    const lh = 20, padX = 12, padY = 9, nameH = tk.name ? 18 : 0;
     const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + padX * 2;
-    const h = lines.length * lh + padY * 2;
+    const h = lines.length * lh + padY * 2 + nameH;
     const bx = clamp(ax - w / 2, 8, viewW - w - 8);
     const by = ay - h;
     const loud = tk.kind === 'alarm' || tk.kind === 'suspicious';
@@ -1250,9 +1252,16 @@ export function createRenderer(canvas) {
       ctx.moveTo(ax - 7, by + h - 1); ctx.lineTo(ax + 7, by + h - 1); ctx.lineTo(ax + 1, by + h + 10);
       ctx.closePath(); ctx.fill();
     }
-    ctx.fillStyle = '#0b0e16';
     ctx.textBaseline = 'top';
-    lines.forEach((l, i) => ctx.fillText(l, bx + padX, by + padY + i * lh + 1));
+    if (tk.name) {
+      // 誰在講話：名字放在泡泡左上
+      ctx.fillStyle = '#7a4e0e';
+      ctx.font = '700 13px "Noto Sans TC", "PingFang TC", sans-serif';
+      ctx.fillText(tk.name, bx + padX, by + padY - 1);
+      ctx.font = '500 15px "Noto Sans TC", "PingFang TC", sans-serif';
+    }
+    ctx.fillStyle = '#0b0e16';
+    lines.forEach((l, i) => ctx.fillText(l, bx + padX, by + padY + nameH + i * lh + 1));
     ctx.restore();
   }
 
@@ -1267,6 +1276,7 @@ export function createRenderer(canvas) {
       const e = {
         x: st.camX + viewW + 60 + alive.length * 50, dir: -1, wait: 0, walk: 1, facing: -1,
         phase: Math.random() * 6, alpha: 0, ko: 0, koT: 0, slot, beam: 0.6,
+        info: pickGuard([st.guardInfo.id, ...alive.map(x => x.info.id)]),
       };
       alive.push(e);
       st.extras.push(e);
@@ -1744,12 +1754,13 @@ export function createRenderer(canvas) {
       st.extras = [];
       st.talk = null;
       st.nextTalk = 6;
+      st.guardInfo = pickGuard();
       st.wasAlert = st.wasAlarm = false;
       st.alarm = 0;
       st.hide = 0;
     },
     onLightning(fn) { onLightning = fn; },
     // 給 e2e 檢查角色位置用
-    debug: () => ({ thiefX: st.thiefX, guardX: st.guardX, coverX: st.cover?.x ?? null, inCover: st.inCover, viewW, guards: 1 + st.extras.filter(e => !e.ko).length }),
+    debug: () => ({ thiefX: st.thiefX, guardX: st.guardX, coverX: st.cover?.x ?? null, inCover: st.inCover, viewW, guards: 1 + st.extras.filter(e => !e.ko).length, guardName: st.guardInfo.name, talk: st.talk && { name: st.talk.name, text: st.talk.text, kind: st.talk.kind } }),
   };
 }
