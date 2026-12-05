@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#05070d" />
+  <meta name="description" content="你越專心，他越接近金庫。一款用真實專注度控制的潛行網頁遊戲。" />
+  <title>專注小偷 Focus Thief</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2305070d'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23d9a441' stroke-width='2.5'/%3E%3Cpath d='M16 9v14M9 16h14' stroke='%23d9a441' stroke-width='2'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+
+  <div id="ui">
+    <!-- 首頁 -->
+    <section class="screen" id="screen-title" data-active>
+      <header class="topbar">
+        <span class="mono dim">CASE FILE Nº 1205 · NTNU</span>
+        <button class="icon-btn" data-action="mute" aria-label="切換聲音"><svg viewBox="0 0 24 24"><path class="snd-on" d="M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/><path class="snd-off" d="M4 9h4l5-4v14l-5-4H4zM16.5 9.5l5 5M21.5 9.5l-5 5"/></svg></button>
+      </header>
+      <div class="title-block">
+        <p class="eyebrow">一場不玩才會贏的潛入行動</p>
+        <h1 class="title-zh">專注小偷</h1>
+        <p class="title-en">FOCUS THIEF</p>
+        <p class="tagline">你越專心，他越接近金庫。</p>
+        <div class="actions">
+          <button class="btn primary" data-action="briefing">開始行動<span class="arrow"></span></button>
+          <button class="btn ghost qr-btn" data-action="qr"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18h2v2M18 18h2v2h-2"/></svg>手機掃碼</button>
+        </div>
+      </div>
+      <aside class="qr-panel" id="qr-panel">
+        <span class="label">用手機掃描，玩手機蓋下模式</span>
+        <canvas id="qr-canvas" width="220" height="220"></canvas>
+        <p id="qr-note"></p>
+      </aside>
+      <footer class="title-stats">
+        <div><span class="label">累積金幣</span><b class="mono" data-stat="coins">0</b></div>
+        <div><span class="label">連續天數</span><b class="mono" data-stat="streak">0</b></div>
+        <div><span class="label">成功潛入</span><b class="mono" data-stat="heists">0</b></div>
+        <div><span class="label">總專注</span><b class="mono" data-stat="focus">0 分</b></div>
+      </footer>
+    </section>
+
+    <!-- 行動簡報 -->
+    <section class="screen" id="screen-briefing">
+      <div class="dossier">
+        <header class="dossier-head">
+          <div>
+            <span class="mono dim">BRIEFING</span>
+            <h2>行動簡報</h2>
+          </div>
+          <button class="icon-btn" data-action="home" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </header>
+
+        <div class="field">
+          <div class="field-label"><span class="num">01</span>偵測方式</div>
+          <div class="modes" role="radiogroup">
+            <button class="mode" role="radio" data-mode="camera">
+              <svg viewBox="0 0 32 32"><rect x="4" y="9" width="24" height="16" rx="1"/><circle cx="16" cy="17" r="5"/><path d="M11 9l2-3h6l2 3"/></svg>
+              <b>鏡頭</b><span>辨識手機與座位，麥克風聽噪音</span><em>電腦・平板</em>
+            </button>
+            <button class="mode" role="radio" data-mode="phone">
+              <svg viewBox="0 0 32 32"><rect x="10" y="4" width="12" height="20" rx="1.5"/><path d="M4 28h24M16 24v4"/><path d="M13 13l3 3 3-3"/></svg>
+              <b>手機蓋下</b><span>螢幕朝下放桌上，拿起來就被抓</span><em>手機</em>
+            </button>
+            <button class="mode" role="radio" data-mode="demo">
+              <svg viewBox="0 0 32 32"><rect x="3" y="10" width="26" height="13" rx="1"/><path d="M7 14h2M11 14h2M15 14h2M19 14h2M23 14h2M9 19h14"/></svg>
+              <b>示範</b><span>用按鈕或鍵盤模擬分心</span><em>任何裝置</em>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-label"><span class="num">02</span>專注時間<small>分心的時間不算</small></div>
+          <div class="durations">
+            <button data-min="1">1</button>
+            <button data-min="5">5</button>
+            <button data-min="15">15</button>
+            <button data-min="25">25</button>
+            <button data-min="50">50</button>
+            <span class="unit">分鐘</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-label"><span class="num">03</span>開鎖器來源<small>選填</small></div>
+          <label class="input">
+            <span>GitHub repo</span>
+            <input id="repo" placeholder="owner/name" autocomplete="off" spellcheck="false" />
+          </label>
+          <p class="hint">專注期間每推一個 commit，換一支開鎖器（懷疑度 −40）。</p>
+        </div>
+
+        <label class="toggle" id="mic-toggle">
+          <input type="checkbox" id="use-mic" checked />
+          <span class="switch"></span>
+          <span>麥克風噪音偵測</span>
+        </label>
+
+        <p class="privacy"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>鏡頭與麥克風只在你的瀏覽器裡即時分析，不錄影、不錄音、不上傳。</p>
+
+        <button class="btn primary wide" data-action="start">潛入<span class="arrow"></span></button>
+      </div>
+    </section>
+
+    <!-- 準備中：感測器載入、手機蓋下、底噪量測 -->
+    <section class="screen" id="screen-prep">
+      <div class="prep">
+        <div class="prep-visual" id="prep-visual"></div>
+        <h2 id="prep-title">準備中</h2>
+        <p id="prep-text"></p>
+        <div class="prep-actions" id="prep-actions"></div>
+      </div>
+    </section>
+
+    <!-- 遊戲中 HUD -->
+    <section class="screen" id="screen-game">
+      <div class="hud-top">
+        <div class="hud-focus">
+          <span class="label">累積專注</span>
+          <div class="timer mono"><b id="hud-time">00:00</b><span id="hud-goal">/ 25:00</span></div>
+          <div class="route">
+            <div class="route-fill" id="hud-route"></div>
+            <i style="left:12%"></i><i style="left:31%"></i><i style="left:51%"></i><i style="left:70%"></i><i style="left:87%"></i>
+            <span class="vault-mark"></span>
+          </div>
+        </div>
+        <button class="abort" data-action="abort"><span>撤退</span></button>
+        <div class="hud-alert">
+          <div class="alert-head"><span class="label">警衛懷疑度</span><b class="mono" id="hud-susp">0</b></div>
+          <div class="meter" id="hud-meter"></div>
+          <div class="status" id="hud-status">潛行中</div>
+        </div>
+      </div>
+
+      <div class="subtitle" id="subtitle" aria-live="polite"></div>
+      <div class="distract" id="distract"></div>
+
+      <div class="hud-bottom">
+        <div class="feed" id="feed">
+          <canvas id="feed-canvas" width="320" height="240"></canvas>
+          <div class="feed-label mono"><span class="dot"></span><span id="feed-text">LOCAL · 不上傳</span></div>
+          <div class="mic-meter" id="mic-meter"><i></i></div>
+        </div>
+
+        <div class="demo-pad" id="demo-pad">
+          <button data-signal="phone"><kbd>P</kbd>看手機</button>
+          <button data-signal="away"><kbd>A</kbd>離開座位</button>
+          <button data-signal="noise"><kbd>N</kbd>製造噪音</button>
+          <button data-signal="appSwitch"><kbd>S</kbd>切換 App</button>
+          <button data-action="fake-commit"><kbd>C</kbd>模擬 commit</button>
+        </div>
+
+        <div class="hud-items">
+          <button class="lockpick" data-action="lockpick" disabled>
+            <svg viewBox="0 0 32 32"><circle cx="9" cy="16" r="5"/><path d="M14 16h14M23 16v4M27 16v3"/></svg>
+            <span><b class="mono" id="hud-picks">0</b>開鎖器</span><kbd>L</kbd>
+          </button>
+          <div class="coins"><span class="coin"></span><b class="mono" id="hud-coins">0</b></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 結算 -->
+    <section class="screen" id="screen-result">
+      <div class="result">
+        <span class="mono dim" id="res-code">OPERATION COMPLETE</span>
+        <h2 id="res-title">金庫已開啟</h2>
+        <div class="res-stats">
+          <div><span class="label">累積專注</span><b class="mono" id="res-focus">00:00</b></div>
+          <div><span class="label">被發現</span><b class="mono" id="res-caught">0</b></div>
+          <div><span class="label">開鎖器</span><b class="mono" id="res-picks">0</b></div>
+          <div><span class="label">金幣</span><b class="mono gold" id="res-coins">+0</b></div>
+        </div>
+        <p class="res-streak" id="res-streak"></p>
+        <article class="report">
+          <header><span class="label">行動戰報</span><span class="badge mono" id="res-source"></span></header>
+          <p id="res-report"></p>
+        </article>
+        <div class="actions">
+          <button class="btn" data-action="narrate">朗讀戰報</button>
+          <button class="btn primary" data-action="again">再潛入一次<span class="arrow"></span></button>
+          <button class="btn ghost" data-action="home">回到首頁</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

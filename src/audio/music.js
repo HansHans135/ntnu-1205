@@ -1,0 +1,316 @@
+// 程序化配樂與音效：全部用 Web Audio 即時合成，沒有音檔。
+// 緊張度（= 懷疑度 / 100）決定速度、和聲與配器。
+
+const NOTE = n => 440 * Math.pow(2, (n - 69) / 12);
+
+// 平靜：Am9 → Fmaj7 → Dm9 → E7(b9)；緊張：半音堆疊、減和弦
+const CALM = [
+  { root: 45, tones: [57, 60, 64, 67, 71] },
+  { root: 41, tones: [57, 60, 64, 65, 69] },
+  { root: 38, tones: [57, 60, 62, 65, 69] },
+  { root: 40, tones: [56, 59, 62, 65, 68] },
+];
+const TENSE = [
+  { root: 45, tones: [57, 58, 63, 64, 70] },
+  { root: 45, tones: [57, 60, 63, 66, 69] },
+  { root: 46, tones: [58, 61, 64, 67, 70] },
+  { root: 44, tones: [56, 59, 62, 65, 68] },
+];
+
+let ctx = null, master = null, musicBus = null, sfxBus = null, reverb = null;
+let tension = 0, targetTension = 0;
+let step = 0, nextTime = 0, timer = null, playing = false, muted = false;
+let padVoices = [];
+let lastBar = -1;
+
+export function getAudioContext() {
+  if (!ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : 0.9;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.01; comp.release.value = 0.2;
+    master.connect(comp).connect(ctx.destination);
+    musicBus = ctx.createGain(); musicBus.gain.value = 0.55; musicBus.connect(master);
+    sfxBus = ctx.createGain(); sfxBus.gain.value = 0.8; sfxBus.connect(master);
+    reverb = ctx.createConvolver();
+    reverb.buffer = impulse(3.2, 2.6);
+    const wet = ctx.createGain(); wet.gain.value = 0.35;
+    reverb.connect(wet).connect(master);
+  }
+  return ctx;
+}
+
+function impulse(sec, decay) {
+  const len = Math.floor(ctx.sampleRate * sec);
+  const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+  }
+  return buf;
+}
+
+let noiseBuf = null;
+function noise() {
+  if (!noiseBuf) {
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuf;
+  src.loop = true;
+  return src;
+}
+
+function env(g, t, a, peak, d, sustain = 0) {
+  g.gain.cancelScheduledValues(t);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t + a);
+  g.gain.exponentialRampToValueAtTime(Math.max(sustain, 0.0001), t + a + d);
+}
+
+function send(node, amount) {
+  const s = ctx.createGain();
+  s.gain.value = amount;
+  node.connect(s).connect(reverb);
+}
+
+// ── 樂器 ──
+function bass(t, n, len) {
+  const o = ctx.createOscillator(), o2 = ctx.createOscillator();
+  o.type = 'triangle'; o2.type = 'sine';
+  o.frequency.value = NOTE(n); o2.frequency.value = NOTE(n - 12);
+  const f = ctx.createBiquadFilter();
+  f.type = 'lowpass'; f.Q.value = 6;
+  f.frequency.setValueAtTime(300 + tension * 900, t);
+  f.frequency.exponentialRampToValueAtTime(120, t + len);
+  const g = ctx.createGain();
+  env(g, t, 0.006, 0.42, len);
+  o.connect(f); o2.connect(f); f.connect(g).connect(musicBus);
+  o.start(t); o2.start(t); o.stop(t + len + 0.05); o2.stop(t + len + 0.05);
+}
+
+function pluck(t, n, vel = 0.18) {
+  const o = ctx.createOscillator(), o2 = ctx.createOscillator();
+  o.type = 'sine'; o2.type = 'triangle';
+  o.frequency.value = NOTE(n); o2.frequency.value = NOTE(n) * 4.01;
+  const g = ctx.createGain(), g2 = ctx.createGain();
+  env(g, t, 0.003, vel, 0.6);
+  env(g2, t, 0.001, vel * 0.25, 0.08);
+  const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+  if (pan.pan) pan.pan.value = (Math.random() - 0.5) * 0.8;
+  o.connect(g).connect(pan); o2.connect(g2).connect(pan);
+  pan.connect(musicBus); send(pan, 0.5);
+  o.start(t); o2.start(t); o.stop(t + 0.8); o2.stop(t + 0.2);
+}
+
+function hat(t, vel = 0.05, open = false) {
+  const src = noise();
+  const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 7500;
+  const g = ctx.createGain();
+  env(g, t, 0.001, vel, open ? 0.18 : 0.04);
+  src.connect(f).connect(g).connect(musicBus);
+  src.start(t, Math.random()); src.stop(t + 0.25);
+}
+
+function heart(t, vel = 0.5) {
+  const o = ctx.createOscillator();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(90, t);
+  o.frequency.exponentialRampToValueAtTime(38, t + 0.18);
+  const g = ctx.createGain();
+  env(g, t, 0.004, vel, 0.22);
+  o.connect(g).connect(musicBus);
+  o.start(t); o.stop(t + 0.3);
+}
+
+function setPad(chord, t) {
+  for (const v of padVoices) {
+    v.g.gain.cancelScheduledValues(t);
+    v.g.gain.setTargetAtTime(0.0001, t, 0.4);
+    v.o.stop(t + 2);
+  }
+  padVoices = [];
+  for (const n of chord.tones.slice(0, 4)) {
+    for (const det of [-7, 7]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = NOTE(n - 12);
+      o.detune.value = det;
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.Q.value = 0.7;
+      f.frequency.value = 380 + tension * 1600;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.setTargetAtTime(0.022, t, 0.6);
+      o.connect(f).connect(g).connect(musicBus);
+      send(g, 0.8);
+      o.start(t);
+      padVoices.push({ o, g, f });
+    }
+  }
+}
+
+function schedule() {
+  const spb = 60 / (74 + tension * 60) / 4; // 一個十六分音符
+  while (nextTime < ctx.currentTime + 0.15) {
+    tension += (targetTension - tension) * 0.06;
+    const t = nextTime;
+    const s = step % 16;
+    const bar = Math.floor(step / 16) % 4;
+    const tense = tension > 0.5;
+    const chord = (tense ? TENSE : CALM)[bar];
+    if (bar !== lastBar || s === 0) {
+      if (bar !== lastBar) setPad(chord, t);
+      lastBar = bar;
+    }
+    for (const v of padVoices) v.f.frequency.setTargetAtTime(380 + tension * 1600, t, 0.3);
+
+    // 低音：跳躍的間諜片頑固音型
+    if ([0, 3, 6, 10, 12].includes(s) || (tense && [8, 14].includes(s))) {
+      const n = chord.root + (s === 6 || s === 14 ? 12 : 0) + (s === 10 ? 7 : 0);
+      bass(t, n, spb * 2.2);
+    }
+    // 撥弦琶音
+    if (!tense) {
+      if (s % 4 === 2 || (s === 15 && Math.random() < 0.5)) pluck(t, chord.tones[(step * 3 + s) % chord.tones.length] + 12, 0.08 + Math.random() * 0.06);
+    } else if (s % 2 === 0) {
+      pluck(t, chord.tones[(s / 2) % 2] + 12, 0.1);
+    }
+    // 鈸
+    if (tension > 0.15 ? s % 2 === 0 : s % 4 === 2) hat(t, 0.025 + tension * 0.04, s === 14);
+    if (tension > 0.7) hat(t + spb / 2, 0.02);
+    // 心跳
+    if (tension > 0.55 && (s === 0 || s === 3 || s === 8 || s === 11)) heart(t, 0.25 + tension * 0.4);
+
+    nextTime += spb;
+    step++;
+  }
+}
+
+export const music = {
+  start() {
+    const c = getAudioContext();
+    if (c.state === 'suspended') c.resume();
+    if (playing) return;
+    playing = true;
+    nextTime = c.currentTime + 0.1;
+    step = 0; lastBar = -1;
+    timer = setInterval(schedule, 25);
+  },
+  stop() {
+    playing = false;
+    clearInterval(timer);
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    for (const v of padVoices) { v.g.gain.setTargetAtTime(0.0001, t, 0.3); v.o.stop(t + 1.5); }
+    padVoices = [];
+  },
+  setTension(v) { targetTension = Math.max(0, Math.min(1, v)); },
+  setMuted(m) {
+    muted = m;
+    if (master) master.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.05);
+  },
+  get muted() { return muted; },
+};
+
+// ── 音效 ──
+export const sfx = {
+  ui() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 1800;
+    const g = ctx.createGain(); env(g, t, 0.001, 0.05, 0.05);
+    o.connect(g).connect(sfxBus); o.start(t); o.stop(t + 0.08);
+  },
+  hide() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    // 不協和的弦樂刺點
+    for (const n of [57, 58, 63]) {
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = NOTE(n);
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(2400, t + 0.8);
+      const g = ctx.createGain(); env(g, t, 0.3, 0.05, 1.2);
+      o.connect(f).connect(g).connect(sfxBus); send(g, 0.8);
+      o.start(t); o.stop(t + 1.6);
+    }
+  },
+  alarm() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    // 撞擊
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.6);
+    const g = ctx.createGain(); env(g, t, 0.002, 0.9, 0.7);
+    o.connect(g).connect(sfxBus); o.start(t); o.stop(t + 0.8);
+    const n = noise(); const nf = ctx.createBiquadFilter(); nf.type = 'lowpass'; nf.frequency.value = 900;
+    const ng = ctx.createGain(); env(ng, t, 0.002, 0.4, 0.5);
+    n.connect(nf).connect(ng).connect(sfxBus); send(ng, 0.6); n.start(t); n.stop(t + 0.6);
+    // 警報器：兩音交替
+    const s = ctx.createOscillator(); s.type = 'square';
+    for (let i = 0; i < 6; i++) {
+      s.frequency.setValueAtTime(i % 2 ? 660 : 880, t + 0.1 + i * 0.45);
+    }
+    const sf = ctx.createBiquadFilter(); sf.type = 'bandpass'; sf.frequency.value = 1200; sf.Q.value = 1.5;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.0001, t);
+    sg.gain.linearRampToValueAtTime(0.09, t + 0.15);
+    sg.gain.setValueAtTime(0.09, t + 2.6);
+    sg.gain.linearRampToValueAtTime(0.0001, t + 2.9);
+    s.connect(sf).connect(sg).connect(sfxBus); send(sg, 0.4);
+    s.start(t + 0.1); s.stop(t + 3);
+  },
+  lockpick() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    for (let i = 0; i < 5; i++) {
+      const tt = t + i * 0.07 + Math.random() * 0.02;
+      const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 2400 + Math.random() * 1600;
+      const f = ctx.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2000;
+      const g = ctx.createGain(); env(g, tt, 0.001, 0.06, 0.03);
+      o.connect(f).connect(g).connect(sfxBus); o.start(tt); o.stop(tt + 0.05);
+    }
+    const tt = t + 0.42;
+    for (const n of [84, 91]) {
+      const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = NOTE(n);
+      const g = ctx.createGain(); env(g, tt, 0.002, 0.12, 0.9);
+      o.connect(g).connect(sfxBus); send(g, 0.6); o.start(tt); o.stop(tt + 1);
+    }
+  },
+  commit() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    [72, 76, 79, 84].forEach((n, i) => {
+      const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = NOTE(n);
+      const g = ctx.createGain(); env(g, t + i * 0.08, 0.004, 0.12, 0.6);
+      o.connect(g).connect(sfxBus); send(g, 0.5); o.start(t + i * 0.08); o.stop(t + i * 0.08 + 0.7);
+    });
+  },
+  vault() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(28, t + 1.4);
+    const g = ctx.createGain(); env(g, t, 0.01, 0.9, 1.6);
+    o.connect(g).connect(sfxBus); o.start(t); o.stop(t + 1.8);
+    [57, 64, 69, 72, 76, 81].forEach((n, i) => {
+      const tt = t + 0.4 + i * 0.12;
+      const v = ctx.createOscillator(); v.type = i % 2 ? 'triangle' : 'sine'; v.frequency.value = NOTE(n);
+      const vg = ctx.createGain(); env(vg, tt, 0.02, 0.1, 2.5);
+      v.connect(vg).connect(sfxBus); send(vg, 0.9); v.start(tt); v.stop(tt + 2.8);
+    });
+  },
+  thunder() {
+    if (!ctx || !playing) return;
+    const t = ctx.currentTime + 0.4;
+    const n = noise(); const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 220;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.35, t + 0.25);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 3);
+    n.connect(f).connect(g).connect(sfxBus); send(g, 0.5); n.start(t); n.stop(t + 3.1);
+  },
+};

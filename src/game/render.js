@@ -1,0 +1,1193 @@
+// Canvas 潛行畫面：全程式繪圖，無圖片素材。
+// 座標系：虛擬高度 720 單位，地板在 y = FLOOR。x 為世界座標，鏡頭跟著小偷走。
+
+const V_H = 720;
+const FLOOR = 540;
+const CEIL = 64;
+const START_X = 220;
+const VAULT_X = 4700;          // 金庫牆左緣
+const END_X = VAULT_X - 150;   // 進度 100% 時小偷站的位置
+const WALL_PARALLAX = 0.82;
+const SKY_PARALLAX = 0.12;
+const FG_PARALLAX = 1.45;
+
+const C = {
+  void: '#05070d',
+  wall: '#0d121d',
+  wallLit: '#151c2b',
+  trim: '#1d2638',
+  floorTop: '#121826',
+  floorBot: '#06080e',
+  moon: '200,222,255',
+  warm: '255,206,140',
+  gold: '255,190,90',
+  red: '255,38,58',
+  rimCold: 'rgba(150,200,255,0.85)',
+  rimWarm: 'rgba(255,190,120,0.95)',
+  body: '#06080c',
+};
+
+// 可重現的亂數，讓場景每次長得一樣
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const smooth = t => t * t * (3 - 2 * t);
+
+// ── 關卡配置 ──
+const WINDOWS = [];
+for (let x = 120; x < VAULT_X * WALL_PARALLAX + 900; x += 560) WINDOWS.push({ x, w: 180, top: 120, bottom: 420 });
+
+const EXHIBITS = [
+  { x: 760, kind: 'vase' },
+  { x: 1580, kind: 'gem' },
+  { x: 2440, kind: 'crown' },
+  { x: 3260, kind: 'mask' },
+  { x: 4020, kind: 'egg' },
+];
+const LASERS = [1180, 2860];
+const BEACONS = [500, 1400, 2300, 3200, 4100];
+const FG_PILLARS = [];
+for (let x = 900; x < VAULT_X * FG_PARALLAX + 1600; x += 1350) FG_PILLARS.push(x);
+
+export function createRenderer(canvas) {
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, dpr = 1, scale = 1, viewW = 0, offY = 0;
+  let sky = null, grain = [], vignette = null;
+
+  const st = {
+    t: 0,
+    thiefX: START_X,
+    camX: 0,
+    walkPhase: 0,
+    crouch: 0.35,
+    hide: 0,
+    alarm: 0,
+    alarmT: 0,
+    shake: 0,
+    flash: 0,
+    flashColor: '255,255,255',
+    guardX: START_X + 560,
+    guardDir: 1,
+    guardWait: 0,
+    guardWalk: 0,
+    guardFacing: 1,
+    thiefWalk: 0,
+    thiefFacing: 1,
+    breath: 0,
+    guardPhase: 0,
+    guardAim: 0,
+    guardAlpha: 1,
+    vaultOpen: 0,
+    lightning: 0,
+    nextLightning: 6,
+    letterbox: 1,
+    fade: 1,
+    lastProgress: 0,
+    knockback: 0,
+  };
+  let onLightning = null;
+
+  const dust = Array.from({ length: 90 }, (_, i) => {
+    const r = rng(i * 97 + 3);
+    return { x: r() * 5200, y: CEIL + r() * (FLOOR - CEIL), s: 0.6 + r() * 1.8, v: 0.2 + r() * 0.8, p: r() * 6.28 };
+  });
+  const rain = Array.from({ length: 160 }, (_, i) => {
+    const r = rng(i * 131 + 7);
+    return { x: r(), y: r(), l: 18 + r() * 30, v: 0.9 + r() * 0.6 };
+  });
+  const sparks = [];
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    W = Math.max(1, Math.round(rect.width * dpr));
+    H = Math.max(1, Math.round(rect.height * dpr));
+    canvas.width = W;
+    canvas.height = H;
+    // 直式螢幕：寬至少看得到 420 單位，上下多出來的空間用天花板與地板補
+    scale = Math.min(H / V_H, W / 420);
+    viewW = W / scale;
+    offY = (H / scale - V_H) / 2;
+    buildSky();
+    buildGrain();
+    vignette = null;
+  }
+
+  // ── 預先繪製：窗外夜景 ──
+  function buildSky() {
+    const k = 0.5; // 夜景解析度減半，本來就只從窗戶看得到
+    const wUnits = viewW + SKY_PARALLAX * 6000 + 200;
+    const cw = Math.ceil(wUnits * scale * k), ch = Math.ceil(V_H * scale * k);
+    sky = document.createElement('canvas');
+    sky.width = cw; sky.height = ch;
+    const g = sky.getContext('2d');
+    g.scale(scale * k, scale * k);
+    const grad = g.createLinearGradient(0, 0, 0, V_H);
+    grad.addColorStop(0, '#04070f');
+    grad.addColorStop(0.55, '#0b1424');
+    grad.addColorStop(1, '#1a2333');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, wUnits, V_H);
+    // 月亮
+    const mx = 260, my = 170;
+    const mg = g.createRadialGradient(mx, my, 10, mx, my, 220);
+    mg.addColorStop(0, 'rgba(200,220,255,0.35)');
+    mg.addColorStop(1, 'rgba(200,220,255,0)');
+    g.fillStyle = mg;
+    g.fillRect(0, 0, 700, 500);
+    g.fillStyle = '#dfe9ff';
+    g.beginPath(); g.arc(mx, my, 34, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(160,180,215,0.35)';
+    g.beginPath(); g.arc(mx - 9, my - 6, 8, 0, 7); g.arc(mx + 12, my + 10, 5, 0, 7); g.fill();
+    // 遠景城市兩層
+    for (const layer of [{ seed: 11, base: 470, col: '#0a1120', hmin: 60, hmax: 220, lit: 0.05 }, { seed: 29, base: 520, col: '#070c17', hmin: 40, hmax: 300, lit: 0.09 }]) {
+      const r = rng(layer.seed);
+      let x = -20;
+      while (x < wUnits) {
+        const bw = 40 + r() * 90, bh = layer.hmin + r() * (layer.hmax - layer.hmin);
+        g.fillStyle = layer.col;
+        g.fillRect(x, layer.base - bh, bw, bh + 300);
+        if (r() < 0.25) g.fillRect(x + bw * 0.45, layer.base - bh - 30, 2, 30); // 天線
+        for (let wy = layer.base - bh + 10; wy < layer.base; wy += 12) {
+          for (let wx = x + 6; wx < x + bw - 6; wx += 10) {
+            if (r() < layer.lit) {
+              g.fillStyle = r() < 0.7 ? 'rgba(255,200,120,0.55)' : 'rgba(170,210,255,0.5)';
+              g.fillRect(wx, wy, 4, 5);
+            }
+          }
+        }
+        x += bw + r() * 8;
+      }
+    }
+    // 地平線霧
+    const fog = g.createLinearGradient(0, 380, 0, 560);
+    fog.addColorStop(0, 'rgba(60,80,110,0)');
+    fog.addColorStop(1, 'rgba(60,80,110,0.35)');
+    g.fillStyle = fog;
+    g.fillRect(0, 380, wUnits, 200);
+  }
+
+  function buildGrain() {
+    grain = [];
+    for (let i = 0; i < 4; i++) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 160;
+      const g = c.getContext('2d');
+      const img = g.createImageData(160, 160);
+      for (let p = 0; p < img.data.length; p += 4) {
+        const v = Math.random() * 255;
+        img.data[p] = img.data[p + 1] = img.data[p + 2] = v;
+        img.data[p + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+      grain.push(c);
+    }
+  }
+
+  // 世界座標 → 螢幕（單位）
+  const sx = (x, par = 1) => x - st.camX * par;
+
+  // ── 角色骨架 ──
+  // 腳用兩段式 IK：先決定腳掌落點（支撐期貼地往後滑、擺盪期抬起往前），再反推膝蓋。
+  function drawFigure(x, y, o) {
+    const { facing = 1, phase = 0, crouch = 0, kind = 'thief', rim = C.rimCold, rimDir = -1, alpha = 1, aimArm = null, breath = 0 } = o;
+    const guard = kind === 'guard';
+    const S = guard ? 1.1 : 0.94;
+    const thigh = 36 * S, shin = 37 * S, torso = (guard ? 50 : 44) * S, upper = 25 * S, lower = 24 * S;
+    const walkAmp = o.walkAmp ?? 1;
+    const stride = (guard ? 24 : 30) * S * walkAmp;
+    const liftH = (guard ? 9 : 16) * S * walkAmp;
+
+    const bob = guard ? Math.abs(Math.cos(phase)) * 1.5 * walkAmp : Math.abs(Math.cos(phase)) * 3.5 * walkAmp;
+    const hipH = (thigh + shin) * (0.97 - crouch * 0.3) - bob + Math.sin(breath) * 1.2 * (1 - walkAmp);
+    const hip = { x: 0, y: -hipH };
+
+    const legs = [0, Math.PI].map(off => {
+      const p = ((phase + off) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+      let fx, fy;
+      if (p < Math.PI) {             // 支撐期
+        fx = stride * (0.5 - p / Math.PI) * 2 * 0.5 + 4;
+        fy = 0;
+      } else {                       // 擺盪期
+        const k = (p - Math.PI) / Math.PI;
+        fx = stride * (k - 0.5) + 4;
+        fy = -Math.sin(k * Math.PI) * liftH;
+      }
+      if (!guard) fx += crouch * 6;
+      const dx = fx - hip.x, dy = fy - hip.y;
+      const d = Math.min(Math.hypot(dx, dy), thigh + shin - 0.01);
+      const a = Math.atan2(dy, dx);
+      const bend = Math.acos(Math.max(-1, Math.min(1, (thigh * thigh + d * d - shin * shin) / (2 * thigh * d))));
+      const knee = { x: hip.x + Math.cos(a - bend) * thigh, y: hip.y + Math.sin(a - bend) * thigh };
+      const foot = { x: hip.x + Math.cos(a) * d, y: hip.y + Math.sin(a) * d };
+      const toe = { x: foot.x + 9 * S, y: foot.y + (fy < 0 ? 2 : 0) };
+      return { knee, foot, toe };
+    });
+
+    const lean = guard ? 0.05 : 0.32 + crouch * 0.45;
+    const sh = { x: hip.x + Math.sin(lean) * torso, y: hip.y - Math.cos(lean) * torso };
+    const headLean = guard ? 0.05 : lean * 0.55;
+    const head = { x: sh.x + Math.sin(headLean) * 14 * S + (guard ? 0 : 3), y: sh.y - Math.cos(headLean) * 14 * S };
+
+    const arms = [0, Math.PI].map((off, i) => {
+      const p = phase + off;
+      let a1, a2;
+      if (guard) {
+        a1 = Math.sin(p + Math.PI) * 0.45 * walkAmp + 0.05;
+        a2 = a1 + 0.35;
+        if (aimArm !== null && i === 0) { a1 = aimArm; a2 = aimArm + 0.08; }
+      } else {
+        // 躡手躡腳：手肘往前、前臂抬起
+        a1 = 0.55 + Math.sin(p + Math.PI) * 0.28 * walkAmp + crouch * 0.25 + (i ? -0.15 : 0);
+        a2 = a1 + 1.25 + Math.sin(p) * 0.15 * walkAmp;
+      }
+      const elbow = { x: sh.x + Math.sin(a1) * upper, y: sh.y + Math.cos(a1) * upper };
+      const hand = { x: elbow.x + Math.sin(a2) * lower, y: elbow.y + Math.cos(a2) * lower };
+      return { elbow, hand };
+    });
+
+    const paint = (col, dx, dy) => {
+      ctx.save();
+      ctx.translate(x + dx, y + dy);
+      ctx.scale(facing, 1);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      const limb = (a, b, c, w1, w2) => {
+        ctx.lineWidth = w1;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        ctx.lineWidth = w2;
+        ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.stroke();
+      };
+      const leg = (l, w) => {
+        limb(hip, l.knee, l.foot, w, w * 0.8);
+        ctx.lineWidth = w * 0.65;
+        ctx.beginPath(); ctx.moveTo(l.foot.x - 2, l.foot.y); ctx.lineTo(l.toe.x, l.toe.y); ctx.stroke();
+      };
+      // 後側手腳
+      ctx.strokeStyle = ctx.fillStyle = col.back;
+      leg(legs[1], 12 * S);
+      limb(sh, arms[1].elbow, arms[1].hand, 8 * S, 7 * S);
+      ctx.strokeStyle = ctx.fillStyle = col.main;
+      // 身體：上寬下窄的梯形（帽T／制服）
+      const nx = Math.cos(lean), ny = Math.sin(lean);
+      const wH = (guard ? 12 : 9) * S, wS = (guard ? 15 : 12) * S;
+      ctx.beginPath();
+      ctx.moveTo(hip.x - nx * wH, hip.y - ny * wH);
+      ctx.lineTo(hip.x + nx * wH, hip.y + ny * wH);
+      ctx.lineTo(sh.x + nx * wS, sh.y + ny * wS);
+      ctx.quadraticCurveTo(sh.x, sh.y - 6 * S, sh.x - nx * wS, sh.y - ny * wS);
+      ctx.closePath();
+      ctx.fill();
+      if (!guard) {
+        // 背包
+        ctx.save();
+        ctx.translate((hip.x + sh.x) / 2 - nx * 12 * S, (hip.y + sh.y) / 2 - ny * 12 * S);
+        ctx.rotate(lean);
+        roundRect(-9 * S, -17 * S, 13 * S, 30 * S, 5 * S);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        // 腰間警棍
+        ctx.lineWidth = 4 * S;
+        ctx.beginPath(); ctx.moveTo(hip.x - 10 * S, hip.y - 2); ctx.lineTo(hip.x - 15 * S, hip.y + 24 * S); ctx.stroke();
+      }
+      // 脖子與頭
+      ctx.lineWidth = 8 * S;
+      ctx.beginPath(); ctx.moveTo(sh.x, sh.y); ctx.lineTo(head.x, head.y); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(head.x, head.y, 10.5 * S, 11.5 * S, 0, 0, Math.PI * 2); ctx.fill();
+      if (guard) {
+        // 警帽
+        ctx.beginPath();
+        ctx.moveTo(head.x - 11 * S, head.y - 4 * S);
+        ctx.lineTo(head.x + 19 * S, head.y - 3 * S);
+        ctx.lineTo(head.x + 11 * S, head.y - 8 * S);
+        ctx.lineTo(head.x + 10 * S, head.y - 17 * S);
+        ctx.lineTo(head.x - 11 * S, head.y - 15 * S);
+        ctx.closePath(); ctx.fill();
+      } else {
+        // 毛帽與帽尾
+        ctx.beginPath();
+        ctx.ellipse(head.x - 1 * S, head.y - 4 * S, 11.5 * S, 10 * S, -0.25, Math.PI * 0.95, Math.PI * 2.05);
+        ctx.fill();
+        ctx.beginPath(); ctx.arc(head.x - 6 * S, head.y - 14 * S, 3.5 * S, 0, Math.PI * 2); ctx.fill();
+      }
+      // 前側手腳
+      leg(legs[0], 13 * S);
+      limb(sh, arms[0].elbow, arms[0].hand, 9 * S, 7.5 * S);
+      ctx.beginPath(); ctx.arc(arms[0].hand.x, arms[0].hand.y, 4.5 * S, 0, Math.PI * 2); ctx.fill();
+      if (guard) {
+        // 手電筒
+        ctx.lineWidth = 6 * S;
+        const h = arms[0].hand;
+        const ang = aimArm !== null ? Math.PI / 2 - aimArm : 0;
+        ctx.beginPath(); ctx.moveTo(h.x - 3, h.y); ctx.lineTo(h.x + Math.cos(ang) * 13 * S, h.y + Math.sin(ang) * 13 * S); ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // 邊緣光：先畫一層亮色偏移，再蓋上本體
+    paint({ main: rim, back: rim }, rimDir * 1.6, -1.4);
+    paint({ main: o.bodyColor || C.body, back: o.backColor || '#020305' }, 0, 0);
+    if (!guard) {
+      // 眼罩縫裡的反光
+      ctx.fillStyle = 'rgba(235,245,255,0.85)';
+      ctx.fillRect(x + facing * (head.x + 5 * S) - 1.6, y + head.y - 2.5, 3.2, 1.6);
+    }
+    ctx.restore();
+
+    const toWorld = p => ({ x: x + facing * p.x, y: y + p.y });
+    return { head: toWorld(head), hand: toWorld(arms[0].hand), sh: toWorld(sh) };
+  }
+
+  function roundRect(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function windowPath(x, w, top, bottom) {
+    const r = w / 2;
+    ctx.moveTo(x, bottom);
+    ctx.lineTo(x, top + r);
+    ctx.arc(x + r, top + r, r, Math.PI, 0);
+    ctx.lineTo(x + w, bottom);
+    ctx.closePath();
+  }
+
+  // ── 背景：天空、牆、窗、雨、月光 ──
+  function drawBackground(vTop, vBot) {
+    const skyOff = st.camX * SKY_PARALLAX * scale * 0.5;
+    const visible = WINDOWS.filter(w => sx(w.x, WALL_PARALLAX) > -300 && sx(w.x, WALL_PARALLAX) < viewW + 100);
+
+    // 天空（之後被牆蓋住，只剩窗戶）
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(sky, skyOff, 0, Math.min(sky.width - skyOff, W * 0.5), sky.height, 0, offY * scale, Math.min(sky.width - skyOff, W * 0.5) * 2, sky.height * 2);
+    ctx.restore();
+    if (st.lightning > 0) {
+      ctx.fillStyle = `rgba(200,215,255,${st.lightning * 0.6})`;
+      ctx.fillRect(0, vTop, viewW, vBot - vTop);
+    }
+
+    // 雨（只在窗內）
+    ctx.save();
+    ctx.beginPath();
+    for (const w of visible) windowPath(sx(w.x, WALL_PARALLAX), w.w, w.top, w.bottom);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(170,200,240,0.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const d of rain) {
+      const yy = ((d.y + st.t * d.v * 1.4) % 1) * 420 + 80;
+      const xx = (d.x * viewW + st.t * 40 * d.v) % viewW;
+      ctx.moveTo(xx, yy); ctx.lineTo(xx - 5, yy + d.l);
+    }
+    ctx.stroke();
+    // 玻璃上的冷光
+    for (const w of visible) {
+      const x = sx(w.x, WALL_PARALLAX);
+      const g = ctx.createLinearGradient(x, w.top, x + w.w, w.bottom);
+      g.addColorStop(0, 'rgba(160,190,240,0.10)');
+      g.addColorStop(0.5, 'rgba(160,190,240,0.02)');
+      g.addColorStop(1, 'rgba(160,190,240,0.08)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x, w.top, w.w, w.bottom - w.top);
+    }
+    ctx.restore();
+
+    // 牆（挖掉窗戶）
+    ctx.beginPath();
+    ctx.rect(-10, vTop - 10, viewW + 20, FLOOR - vTop + 10);
+    for (const w of visible) windowPath(sx(w.x, WALL_PARALLAX), w.w, w.top, w.bottom);
+    const wg = ctx.createLinearGradient(0, CEIL, 0, FLOOR);
+    wg.addColorStop(0, '#0a0e17');
+    wg.addColorStop(0.6, C.wall);
+    wg.addColorStop(1, '#0b0f18');
+    ctx.fillStyle = wg;
+    ctx.fill('evenodd');
+
+    // 牆面裝飾：壁柱、護牆板、畫框
+    const span = 560;
+    const first = Math.floor((st.camX * WALL_PARALLAX - 400) / span);
+    for (let i = first; i < first + Math.ceil(viewW / span) + 3; i++) {
+      const px = sx(i * span + 120 + 180 + 190, WALL_PARALLAX);
+      // 壁柱
+      ctx.fillStyle = '#0f1420';
+      ctx.fillRect(px - 26, CEIL, 52, FLOOR - CEIL);
+      ctx.fillStyle = 'rgba(140,170,220,0.05)';
+      ctx.fillRect(px - 26, CEIL, 3, FLOOR - CEIL);
+      ctx.fillStyle = '#141a28';
+      ctx.fillRect(px - 34, CEIL + 8, 68, 14);
+      ctx.fillRect(px - 34, FLOOR - 30, 68, 30);
+      // 畫框（畫在壁柱之間的下半部太擠，改放在窗戶之間的上方）
+    }
+    // 窗框與窗櫺
+    for (const w of visible) {
+      const x = sx(w.x, WALL_PARALLAX);
+      ctx.strokeStyle = '#1b2333';
+      ctx.lineWidth = 10;
+      ctx.beginPath(); windowPath(x, w.w, w.top, w.bottom); ctx.stroke();
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x + w.w / 2, w.top); ctx.lineTo(x + w.w / 2, w.bottom);
+      for (let yy = w.top + 130; yy < w.bottom; yy += 75) { ctx.moveTo(x, yy); ctx.lineTo(x + w.w, yy); }
+      ctx.stroke();
+      // 窗台
+      ctx.fillStyle = '#1a2130';
+      ctx.fillRect(x - 16, w.bottom, w.w + 32, 10);
+      ctx.fillStyle = 'rgba(180,210,255,0.12)';
+      ctx.fillRect(x - 16, w.bottom, w.w + 32, 1.5);
+    }
+    // 護牆板
+    ctx.fillStyle = '#0a0e16';
+    ctx.fillRect(0, FLOOR - 70, viewW, 70);
+    ctx.fillStyle = 'rgba(150,180,230,0.07)';
+    ctx.fillRect(0, FLOOR - 70, viewW, 1.5);
+    ctx.fillStyle = '#05070c';
+    ctx.fillRect(0, FLOOR - 6, viewW, 6);
+    // 天花板：直式螢幕會露出比較多，加上格狀天花板
+    const cg = ctx.createLinearGradient(0, vTop, 0, CEIL);
+    cg.addColorStop(0, '#020306');
+    cg.addColorStop(1, '#080b12');
+    ctx.fillStyle = cg;
+    ctx.fillRect(0, vTop - 10, viewW, CEIL - vTop + 10);
+    if (vTop < CEIL - 30) {
+      const beam = 240;
+      const off = (st.camX * 0.9) % beam;
+      for (let bx = -off - beam; bx < viewW + beam; bx += beam) {
+        ctx.fillStyle = '#0b0f18';
+        ctx.fillRect(bx, vTop, 26, CEIL - vTop);
+        ctx.fillStyle = 'rgba(140,170,220,0.05)';
+        ctx.fillRect(bx + 25, vTop, 1, CEIL - vTop);
+      }
+      for (let yy = CEIL - 60; yy > vTop; yy -= 70) {
+        ctx.fillStyle = 'rgba(11,15,24,0.9)';
+        ctx.fillRect(0, yy, viewW, 8);
+      }
+    }
+    ctx.fillStyle = '#0c111b';
+    ctx.fillRect(0, CEIL, viewW, 10);
+  }
+
+  function drawMoonShafts() {
+    const k = 0.62; // 光往右下斜
+    const boost = 1 + st.lightning * 3;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const w of WINDOWS) {
+      const x = sx(w.x, WALL_PARALLAX);
+      if (x < -900 || x > viewW + 100) continue;
+      const fl = FLOOR + 40;
+      const g = ctx.createLinearGradient(0, w.top, 0, fl);
+      g.addColorStop(0, `rgba(${C.moon},${0.075 * boost})`);
+      g.addColorStop(1, `rgba(${C.moon},${0.015 * boost})`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x + 10, w.top + 40);
+      ctx.lineTo(x + w.w - 10, w.top + 40);
+      ctx.lineTo(x + w.w + (fl - w.top) * k, fl);
+      ctx.lineTo(x + (fl - w.bottom) * k, fl);
+      ctx.closePath();
+      ctx.fill();
+      // 地上的窗形光斑
+      ctx.save();
+      ctx.translate(x + (FLOOR - w.top) * k * 0.98, FLOOR + 12);
+      ctx.transform(1, 0, 0.9, 0.16, 0, 0);
+      ctx.fillStyle = `rgba(${C.moon},${0.07 * boost})`;
+      ctx.beginPath(); windowPath(0, w.w, -(w.bottom - w.top) - 40, 0); ctx.fill();
+      ctx.restore();
+    }
+    // 光中的灰塵
+    for (const d of dust) {
+      const xx = sx(d.x + Math.sin(st.t * 0.3 + d.p) * 20, 0.95);
+      if (xx < -10 || xx > viewW + 10) continue;
+      const yy = d.y + Math.sin(st.t * d.v + d.p) * 12;
+      const a = 0.12 + 0.12 * Math.sin(st.t * 1.3 + d.p);
+      ctx.fillStyle = `rgba(${C.moon},${a})`;
+      ctx.fillRect(xx, yy, d.s, d.s);
+    }
+    ctx.restore();
+  }
+
+  // ── 中景：展示台、雷射、金庫 ──
+  function drawExhibit(e) {
+    const x = sx(e.x);
+    if (x < -200 || x > viewW + 200) return;
+    // 天花板投射燈光錐
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const cg = ctx.createLinearGradient(0, CEIL, 0, FLOOR);
+    cg.addColorStop(0, `rgba(${C.warm},0.16)`);
+    cg.addColorStop(0.7, `rgba(${C.warm},0.05)`);
+    cg.addColorStop(1, `rgba(${C.warm},0.0)`);
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.moveTo(x - 10, CEIL + 10); ctx.lineTo(x + 10, CEIL + 10);
+    ctx.lineTo(x + 95, FLOOR + 10); ctx.lineTo(x - 95, FLOOR + 10);
+    ctx.closePath(); ctx.fill();
+    const pg = ctx.createRadialGradient(x, FLOOR + 16, 4, x, FLOOR + 16, 120);
+    pg.addColorStop(0, `rgba(${C.warm},0.22)`);
+    pg.addColorStop(1, `rgba(${C.warm},0)`);
+    ctx.fillStyle = pg;
+    ctx.save(); ctx.translate(x, FLOOR + 16); ctx.scale(1, 0.18); ctx.beginPath(); ctx.arc(0, 0, 120, 0, 7); ctx.restore(); ctx.fill();
+    ctx.restore();
+    // 燈具
+    ctx.fillStyle = '#1b2232';
+    ctx.fillRect(x - 12, CEIL + 4, 24, 10);
+    ctx.fillStyle = `rgba(${C.warm},0.9)`;
+    ctx.fillRect(x - 8, CEIL + 13, 16, 2);
+
+    // 展示台
+    const top = FLOOR - 150;
+    const pg2 = ctx.createLinearGradient(x - 48, 0, x + 48, 0);
+    pg2.addColorStop(0, '#0c1019');
+    pg2.addColorStop(0.5, '#1a2130');
+    pg2.addColorStop(1, '#0a0d15');
+    ctx.fillStyle = pg2;
+    ctx.fillRect(x - 46, top, 92, 150);
+    ctx.fillStyle = '#20293a';
+    ctx.fillRect(x - 54, top - 8, 108, 10);
+    ctx.fillRect(x - 54, FLOOR - 10, 108, 10);
+    ctx.fillStyle = `rgba(${C.warm},0.25)`;
+    ctx.fillRect(x - 54, top - 8, 108, 1.5);
+    // 說明牌
+    ctx.fillStyle = '#2b3446';
+    ctx.fillRect(x - 18, top + 40, 36, 14);
+    ctx.fillStyle = 'rgba(255,230,190,0.25)';
+    ctx.fillRect(x - 13, top + 44, 20, 1.5); ctx.fillRect(x - 13, top + 48, 14, 1.5);
+
+    // 文物
+    const ay = top - 8;
+    ctx.save();
+    const glow = ctx.createRadialGradient(x, ay - 40, 2, x, ay - 40, 70);
+    const hue = { vase: '120,200,255', gem: '120,255,210', crown: C.gold, mask: '255,150,110', egg: '255,120,200' }[e.kind];
+    glow.addColorStop(0, `rgba(${hue},0.35)`);
+    glow.addColorStop(1, `rgba(${hue},0)`);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - 80, ay - 110, 160, 120);
+    ctx.restore();
+    drawArtifact(e.kind, x, ay, hue);
+
+    // 玻璃罩
+    ctx.strokeStyle = 'rgba(190,215,255,0.28)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(x - 42, ay - 96, 84, 96);
+    ctx.fillStyle = 'rgba(160,190,240,0.04)';
+    ctx.fillRect(x - 42, ay - 96, 84, 96);
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.beginPath();
+    ctx.moveTo(x - 36, ay - 92); ctx.lineTo(x - 28, ay - 92); ctx.lineTo(x - 40, ay - 50); ctx.lineTo(x - 40, ay - 66);
+    ctx.closePath(); ctx.fill();
+  }
+
+  function drawArtifact(kind, x, y, hue) {
+    ctx.save();
+    ctx.translate(x, y);
+    const shine = `rgba(${hue},0.9)`;
+    const t = st.t;
+    if (kind === 'vase') {
+      const g = ctx.createLinearGradient(-20, 0, 20, 0);
+      g.addColorStop(0, '#1d3550'); g.addColorStop(0.45, '#6a9cc9'); g.addColorStop(1, '#14263b');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(-8, 0); ctx.bezierCurveTo(-30, -20, -26, -48, -8, -58);
+      ctx.lineTo(-7, -72); ctx.lineTo(7, -72); ctx.lineTo(8, -58);
+      ctx.bezierCurveTo(26, -48, 30, -20, 8, 0); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(230,240,255,0.5)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(-18, -30); ctx.bezierCurveTo(-6, -24, 6, -36, 18, -30); ctx.stroke();
+    } else if (kind === 'gem') {
+      ctx.fillStyle = '#1b3a35'; ctx.fillRect(-14, -12, 28, 12);
+      ctx.translate(0, -42 + Math.sin(t * 1.2) * 2);
+      ctx.rotate(Math.sin(t * 0.7) * 0.15);
+      const g = ctx.createLinearGradient(-20, -20, 20, 20);
+      g.addColorStop(0, '#b6fff0'); g.addColorStop(0.5, '#2bb59a'); g.addColorStop(1, '#0d4b44');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(0, -24); ctx.lineTo(18, -6); ctx.lineTo(0, 24); ctx.lineTo(-18, -6); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(-18, -6); ctx.lineTo(18, -6); ctx.moveTo(0, -24); ctx.lineTo(-6, -6); ctx.lineTo(0, 24); ctx.moveTo(0, -24); ctx.lineTo(6, -6); ctx.lineTo(0, 24); ctx.stroke();
+    } else if (kind === 'crown') {
+      ctx.fillStyle = '#3a0f14'; ctx.fillRect(-24, -10, 48, 10);
+      const g = ctx.createLinearGradient(0, -50, 0, -10);
+      g.addColorStop(0, '#ffe39a'); g.addColorStop(1, '#a8701e');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(-22, -12); ctx.lineTo(-24, -42); ctx.lineTo(-12, -28); ctx.lineTo(0, -50); ctx.lineTo(12, -28); ctx.lineTo(24, -42); ctx.lineTo(22, -12);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ff3d55'; ctx.beginPath(); ctx.arc(0, -22, 3.5, 0, 7); ctx.fill();
+      ctx.fillStyle = '#58d5ff'; ctx.beginPath(); ctx.arc(-12, -19, 2.5, 0, 7); ctx.arc(12, -19, 2.5, 0, 7); ctx.fill();
+    } else if (kind === 'mask') {
+      ctx.fillStyle = '#2a1a12'; ctx.fillRect(-4, -20, 8, 20);
+      const g = ctx.createLinearGradient(-22, -70, 22, -20);
+      g.addColorStop(0, '#ffd08a'); g.addColorStop(1, '#8a4a1c');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(0, -48, 20, 28, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#120a06';
+      ctx.beginPath(); ctx.ellipse(-8, -54, 5, 3, 0.2, 0, 7); ctx.ellipse(8, -54, 5, 3, -0.2, 0, 7); ctx.fill();
+      ctx.fillRect(-6, -36, 12, 2);
+    } else {
+      ctx.fillStyle = '#2a1424'; ctx.fillRect(-14, -10, 28, 10);
+      const g = ctx.createRadialGradient(-6, -50, 2, 0, -40, 26);
+      g.addColorStop(0, '#ffd6f0'); g.addColorStop(0.5, '#c2408f'); g.addColorStop(1, '#4b0f36');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(0, -36, 17, 24, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = `rgba(${C.gold},0.8)`; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.ellipse(0, -36, 17, 6, 0, 0, 7); ctx.stroke();
+    }
+    ctx.fillStyle = shine;
+    ctx.globalAlpha = 0.5 + 0.5 * Math.sin(t * 2 + x);
+    ctx.fillRect(-1, -60, 2, 2);
+    ctx.restore();
+  }
+
+  function drawLaser(wx) {
+    const x = sx(wx);
+    if (x < -100 || x > viewW + 100) return;
+    const x2 = x + 120;
+    for (const px of [x, x2]) {
+      ctx.fillStyle = '#121826';
+      ctx.fillRect(px - 5, FLOOR - 190, 10, 190);
+      ctx.fillStyle = '#1e2638';
+      ctx.fillRect(px - 8, FLOOR - 196, 16, 8);
+    }
+    const on = st.alarm > 0 ? 1 : 0.75 + 0.25 * Math.sin(st.t * 30 + wx);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 4; i++) {
+      const yy = FLOOR - 172 + i * 28 + Math.sin(st.t * 0.8 + i) * 2;
+      ctx.strokeStyle = `rgba(${C.red},${0.18 * on})`;
+      ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x2, yy); ctx.stroke();
+      ctx.strokeStyle = `rgba(255,120,130,${0.85 * on})`;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x2, yy); ctx.stroke();
+      ctx.fillStyle = `rgba(${C.red},0.9)`;
+      ctx.fillRect(x - 2, yy - 2, 4, 4); ctx.fillRect(x2 - 2, yy - 2, 4, 4);
+    }
+    ctx.restore();
+  }
+
+  function drawVault(vTop) {
+    const x = sx(VAULT_X);
+    if (x > viewW + 50) return;
+    const open = smooth(st.vaultOpen);
+    const cx = x + 210, cy = 330, R = 165;
+    // 鋼牆
+    const g = ctx.createLinearGradient(x, 0, x + 600, 0);
+    g.addColorStop(0, '#1a2130'); g.addColorStop(0.05, '#2a3345'); g.addColorStop(0.12, '#161c29'); g.addColorStop(1, '#0d111a');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, vTop - 10, 2000, FLOOR - vTop + 10);
+    ctx.strokeStyle = 'rgba(160,190,230,0.08)';
+    ctx.lineWidth = 1;
+    for (let yy = CEIL + 40; yy < FLOOR; yy += 60) { ctx.beginPath(); ctx.moveTo(x, yy); ctx.lineTo(x + 2000, yy); ctx.stroke(); }
+    // 金庫內部（開門後露出）
+    ctx.save();
+    ctx.beginPath(); ctx.arc(cx, cy, R - 8, 0, 7); ctx.clip();
+    const ig = ctx.createRadialGradient(cx, cy + 40, 10, cx, cy, R);
+    ig.addColorStop(0, `rgba(${C.gold},${0.25 + open * 0.75})`);
+    ig.addColorStop(1, '#1a1206');
+    ctx.fillStyle = ig;
+    ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+    // 金條堆
+    for (let row = 0; row < 4; row++) {
+      for (let i = 0; i < 6 - row; i++) {
+        const bx = cx - 90 + row * 15 + i * 30, by = cy + 100 - row * 16;
+        ctx.fillStyle = row % 2 ? '#e0a63c' : '#c98d2a';
+        ctx.fillRect(bx, by, 26, 13);
+        ctx.fillStyle = 'rgba(255,240,190,0.7)';
+        ctx.fillRect(bx, by, 26, 2);
+      }
+    }
+    ctx.restore();
+    // 門框
+    ctx.strokeStyle = '#3a4458';
+    ctx.lineWidth = 16;
+    ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.stroke();
+    ctx.strokeStyle = 'rgba(200,220,255,0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx, cy, R + 8, Math.PI * 1.05, Math.PI * 1.6); ctx.stroke();
+    // 門板：開門時往左轉開（橫向壓縮）
+    ctx.save();
+    ctx.translate(cx - R * open * 1.05, cy);
+    ctx.scale(1 - open * 0.82, 1);
+    const dg = ctx.createRadialGradient(-40, -50, 10, 0, 0, R);
+    dg.addColorStop(0, '#4a556b'); dg.addColorStop(0.6, '#262e3e'); dg.addColorStop(1, '#151a25');
+    ctx.fillStyle = dg;
+    ctx.beginPath(); ctx.arc(0, 0, R - 10, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#11151e'; ctx.lineWidth = 3;
+    for (const r of [R - 30, R - 70]) { ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.stroke(); }
+    // 螺栓
+    for (let i = 0; i < 16; i++) {
+      const a = i / 16 * Math.PI * 2;
+      ctx.fillStyle = '#5b667c';
+      ctx.beginPath(); ctx.arc(Math.cos(a) * (R - 20), Math.sin(a) * (R - 20), 4, 0, 7); ctx.fill();
+    }
+    // 轉盤
+    const rot = st.t * 0.2 + open * 6;
+    ctx.save();
+    ctx.rotate(rot);
+    ctx.strokeStyle = '#8c97ad'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const a = i / 3 * Math.PI * 2;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 62, Math.sin(a) * 62); ctx.stroke();
+      ctx.fillStyle = '#a4afc4';
+      ctx.beginPath(); ctx.arc(Math.cos(a) * 62, Math.sin(a) * 62, 7, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+    ctx.fillStyle = '#9aa5bb'; ctx.beginPath(); ctx.arc(0, 0, 18, 0, 7); ctx.fill();
+    ctx.fillStyle = '#2a3242'; ctx.beginPath(); ctx.arc(0, 0, 9, 0, 7); ctx.fill();
+    ctx.restore();
+    // 門框指示燈
+    const lamp = open > 0.01 ? '90,255,160' : (st.alarm > 0 ? C.red : '255,180,80');
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const lg = ctx.createRadialGradient(cx, cy - R - 26, 1, cx, cy - R - 26, 26);
+    lg.addColorStop(0, `rgba(${lamp},0.9)`); lg.addColorStop(1, `rgba(${lamp},0)`);
+    ctx.fillStyle = lg;
+    ctx.fillRect(cx - 30, cy - R - 56, 60, 60);
+    if (open > 0) {
+      // 金光爆出
+      ctx.translate(cx, cy);
+      for (let i = 0; i < 14; i++) {
+        const a = i / 14 * Math.PI * 2 + st.t * 0.15;
+        const rg = ctx.createLinearGradient(0, 0, Math.cos(a) * 700, Math.sin(a) * 700);
+        rg.addColorStop(0, `rgba(${C.gold},${0.22 * open})`);
+        rg.addColorStop(1, `rgba(${C.gold},0)`);
+        ctx.fillStyle = rg;
+        ctx.beginPath(); ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a - 0.06) * 700, Math.sin(a - 0.06) * 700);
+        ctx.lineTo(Math.cos(a + 0.06) * 700, Math.sin(a + 0.06) * 700);
+        ctx.closePath(); ctx.fill();
+      }
+      const bg = ctx.createRadialGradient(0, 0, 10, 0, 0, 420);
+      bg.addColorStop(0, `rgba(${C.gold},${0.45 * open})`);
+      bg.addColorStop(1, `rgba(${C.gold},0)`);
+      ctx.fillStyle = bg;
+      ctx.beginPath(); ctx.arc(0, 0, 420, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawBeacons() {
+    for (const bx of BEACONS) {
+      const x = sx(bx);
+      if (x < -300 || x > viewW + 300) continue;
+      ctx.fillStyle = '#1a1f2c';
+      ctx.fillRect(x - 10, CEIL + 4, 20, 8);
+      const on = st.alarm > 0;
+      ctx.fillStyle = on ? `rgba(${C.red},${0.6 + 0.4 * Math.sin(st.alarmT * 20)})` : '#3a1016';
+      ctx.beginPath(); ctx.arc(x, CEIL + 16, 6, Math.PI, 0); ctx.fill();
+      if (on) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const a = st.alarmT * 5 + bx;
+        const dir = Math.cos(a);
+        const g = ctx.createLinearGradient(x, CEIL, x + dir * 300, FLOOR);
+        g.addColorStop(0, `rgba(${C.red},${0.35 * st.alarm})`);
+        g.addColorStop(1, `rgba(${C.red},0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.moveTo(x, CEIL + 16);
+        ctx.lineTo(x + dir * 340 - 70, FLOOR); ctx.lineTo(x + dir * 340 + 70, FLOOR);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+
+  // ── 警衛與手電筒 ──
+  function guardWorldX() { return st.guardX; }
+
+  function drawGuard(susp) {
+    if (st.guardAlpha <= 0.01) return null;
+    const x = sx(guardWorldX());
+    const fig = drawFigure(x, FLOOR, {
+      kind: 'guard', facing: st.guardFacing, phase: st.guardPhase,
+      walkAmp: st.guardWalk, alpha: st.guardAlpha,
+      aimArm: 1.25 - st.guardAim * 0.35,
+      rim: st.alarm > 0 ? 'rgba(255,80,90,0.9)' : C.rimCold, rimDir: -st.guardFacing,
+    });
+    // 頭上的符號
+    if (susp >= 50 || st.alarm > 0) {
+      const mark = st.alarm > 0 ? '!' : '?';
+      const pulse = 1 + Math.sin(st.t * 10) * 0.08;
+      ctx.save();
+      ctx.translate(fig.head.x, fig.head.y - 44);
+      ctx.scale(pulse, pulse);
+      ctx.font = '700 34px "Oswald", "Noto Sans TC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = st.alarm > 0 ? `rgb(${C.red})` : `rgb(${C.gold})`;
+      ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 14;
+      ctx.fillText(mark, 0, 0);
+      ctx.restore();
+    }
+    return fig;
+  }
+
+  function drawFlashlight(fig, thiefScreenX) {
+    if (!fig || st.guardAlpha <= 0.01) return;
+    const ox = fig.hand.x + st.guardFacing * 12, oy = fig.hand.y + 2;
+    // 手電筒落點：平常照前方地板，懷疑度高時掃向小偷
+    const idleTarget = ox + st.guardFacing * (260 + Math.sin(st.t * 0.9) * 70);
+    const target = lerp(idleTarget, thiefScreenX + 10, st.guardAim);
+    const ty = FLOOR + 8;
+    const ang = Math.atan2(ty - oy, target - ox);
+    const len = Math.hypot(target - ox, ty - oy) * 1.25;
+    const spread = 0.16 - st.guardAim * 0.04;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = st.guardAlpha;
+    const col = st.alarm > 0 ? '255,220,200' : '255,236,200';
+    const g = ctx.createRadialGradient(ox, oy, 4, ox, oy, len);
+    g.addColorStop(0, `rgba(${col},${0.42 + st.guardAim * 0.2})`);
+    g.addColorStop(0.6, `rgba(${col},0.12)`);
+    g.addColorStop(1, `rgba(${col},0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(ox + Math.cos(ang - spread) * len, oy + Math.sin(ang - spread) * len);
+    ctx.lineTo(ox + Math.cos(ang + spread) * len, oy + Math.sin(ang + spread) * len);
+    ctx.closePath(); ctx.fill();
+    // 地上光斑
+    const pg = ctx.createRadialGradient(target, ty, 2, target, ty, 90);
+    pg.addColorStop(0, `rgba(${col},${0.35 + st.guardAim * 0.25})`);
+    pg.addColorStop(1, `rgba(${col},0)`);
+    ctx.fillStyle = pg;
+    ctx.save(); ctx.translate(target, ty); ctx.scale(1, 0.25); ctx.beginPath(); ctx.arc(0, 0, 90, 0, 7); ctx.restore(); ctx.fill();
+    // 鏡頭眩光
+    const fg = ctx.createRadialGradient(ox, oy, 0, ox, oy, 26);
+    fg.addColorStop(0, 'rgba(255,250,235,0.95)');
+    fg.addColorStop(1, 'rgba(255,240,210,0)');
+    ctx.fillStyle = fg;
+    ctx.beginPath(); ctx.arc(ox, oy, 26, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+
+  // ── 前景 ──
+  function drawForeground(vTop, vBot) {
+    for (const px of FG_PILLARS) {
+      const x = sx(px, FG_PARALLAX);
+      if (x < -200 || x > viewW + 200) continue;
+      const g = ctx.createLinearGradient(x - 70, 0, x + 70, 0);
+      g.addColorStop(0, 'rgba(2,3,6,0)');
+      g.addColorStop(0.25, 'rgba(2,3,6,0.97)');
+      g.addColorStop(0.75, 'rgba(2,3,6,0.97)');
+      g.addColorStop(1, 'rgba(2,3,6,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - 70, vTop - 10, 140, vBot - vTop + 20);
+      ctx.fillStyle = 'rgba(120,160,220,0.06)';
+      ctx.fillRect(x + 34, vTop, 2, vBot - vTop);
+    }
+    // 前景紅龍柱
+    for (let i = 0; i < 40; i++) {
+      const wx = 400 + i * 460;
+      const x = sx(wx, 1.2);
+      if (x < -60 || x > viewW + 60) continue;
+      ctx.fillStyle = '#030408';
+      ctx.fillRect(x - 3, FLOOR + 40, 6, 120);
+      ctx.beginPath(); ctx.arc(x, FLOOR + 38, 7, 0, 7); ctx.fill();
+      ctx.fillRect(x - 16, FLOOR + 156, 32, 8);
+      if (i % 2 === 0) {
+        const x2 = sx(wx + 460, 1.2);
+        ctx.strokeStyle = '#2a0b10';
+        ctx.lineWidth = 5;
+        ctx.beginPath(); ctx.moveTo(x, FLOOR + 46); ctx.quadraticCurveTo((x + x2) / 2, FLOOR + 90, x2, FLOOR + 46); ctx.stroke();
+      }
+    }
+  }
+
+  function drawFloor(vBot) {
+    const g = ctx.createLinearGradient(0, FLOOR, 0, vBot);
+    g.addColorStop(0, 'rgba(18,24,38,0.55)');
+    g.addColorStop(0.35, 'rgba(8,11,18,0.85)');
+    g.addColorStop(1, 'rgba(3,4,7,1)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, FLOOR, viewW, vBot - FLOOR);
+    // 磁磚接縫（透視）
+    ctx.strokeStyle = 'rgba(150,180,230,0.05)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const vpX = viewW / 2;
+    for (let i = -20; i < 40; i++) {
+      const wx = i * 140 - (st.camX % 140);
+      ctx.moveTo(wx, FLOOR);
+      ctx.lineTo(vpX + (wx - vpX) * 2.2, vBot);
+    }
+    for (const yy of [FLOOR + 18, FLOOR + 50, FLOOR + 100, FLOOR + 170]) { ctx.moveTo(0, yy); ctx.lineTo(viewW, yy); }
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(170,200,255,0.10)';
+    ctx.fillRect(0, FLOOR, viewW, 1);
+  }
+
+  function spawnSparks(x, y, n, col) {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 260;
+      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 120, life: 1 + Math.random(), col });
+    }
+  }
+
+  function updateSparks(dt) {
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const p = sparks[i];
+      p.vy += 380 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+      if (p.y > FLOOR + 10) { p.y = FLOOR + 10; p.vy *= -0.35; p.vx *= 0.7; }
+      if (p.life <= 0) sparks.splice(i, 1);
+    }
+  }
+
+  function drawSparks() {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of sparks) {
+      ctx.fillStyle = `rgba(${p.col},${Math.min(1, p.life)})`;
+      ctx.fillRect(sx(p.x) - 1.5, p.y - 1.5, 3, 3);
+    }
+    ctx.restore();
+  }
+
+  // ── 主更新與繪製 ──
+  function frame(dt, g) {
+    // g: { mode: 'title'|'game'|'result', progress, suspicion, phase, success }
+    st.t += dt;
+    const mode = g.mode;
+    const susp = g.suspicion || 0;
+
+    // 小偷位置：進度切成一段一段的路點，小偷走到下一個路點後停下來觀察，
+    // 25 分鐘的長行動也不會變成幾乎不動的慢速滑行。被抓時跑回去。
+    const STEPS = 48;
+    const prog = clamp(g.progress || 0, 0, 1);
+    const stepped = prog >= 1 ? 1 : Math.floor(prog * STEPS) / STEPS;
+    let target = START_X + stepped * (END_X - START_X);
+    if (mode === 'title') target = START_X + 840;
+    if (mode === 'result' && g.success) target = VAULT_X + 60;
+    const hiding = g.phase === 'hide' || g.phase === 'alarm';
+    st.hide = lerp(st.hide, hiding ? 1 : 0, 1 - Math.exp(-dt * 6));
+    const diff = target - st.thiefX;
+    const fleeing = diff < -1;
+    const speed = fleeing ? 260 : (hiding ? 22 : 78);
+    const move = clamp(diff, -speed * dt, speed * dt);
+    st.thiefX += move;
+    const moving = Math.abs(move) > 0.01;
+    st.thiefWalk = lerp(st.thiefWalk, moving ? 1 : 0, 1 - Math.exp(-dt * 8));
+    if (moving) st.thiefFacing = move > 0 ? 1 : -1;
+    else if (g.phase !== 'alarm') st.thiefFacing = 1;
+    st.walkPhase += Math.abs(move) * (fleeing ? 0.07 : 0.111);
+    st.breath += dt * 2.2;
+    st.crouch = lerp(st.crouch, (moving ? 0.45 : 0.62) + st.hide * 0.35 - (fleeing ? 0.3 : 0), 1 - Math.exp(-dt * 5));
+
+    // 警衛：在小偷前方來回巡邏，兩端停下來張望；起疑時轉身朝小偷走近
+    const guardSusp = mode === 'title' ? 0 : susp;
+    const aimTarget = st.alarm > 0 ? 1 : clamp((guardSusp - 25) / 75, 0, 1);
+    st.guardAim = lerp(st.guardAim, aimTarget, 1 - Math.exp(-dt * 3));
+    const alert = guardSusp >= 50 || g.phase === 'alarm';
+    const anchor = st.thiefX + Math.min(560, viewW * 0.62);
+    let gTarget;
+    if (alert) {
+      gTarget = st.thiefX + Math.min(330, viewW * 0.42);
+    } else {
+      if (st.guardWait > 0) st.guardWait -= dt;
+      gTarget = anchor + st.guardDir * 170;
+      if (Math.abs(gTarget - st.guardX) < 2 && st.guardWait <= 0) { st.guardDir *= -1; st.guardWait = 1.6 + Math.random() * 1.4; }
+      if (st.guardWait > 0) gTarget = st.guardX;
+    }
+    const gDiff = gTarget - st.guardX;
+    const gMove = clamp(gDiff, -(alert ? 70 : 42) * dt, (alert ? 70 : 42) * dt);
+    st.guardX += gMove;
+    // 跟得太遠（例如小偷剛走完一大段）就直接拉回巡邏範圍
+    if (st.guardX < st.thiefX + 120) st.guardX = st.thiefX + 120;
+    st.guardWalk = lerp(st.guardWalk, Math.abs(gMove) > 0.01 ? 1 : 0, 1 - Math.exp(-dt * 6));
+    st.guardPhase += Math.abs(gMove) * 0.119;
+    if (alert) st.guardFacing = -1;
+    else if (Math.abs(gMove) > 0.01) st.guardFacing = gMove > 0 ? 1 : -1;
+    const endFade = mode === 'game' || mode === 'result' ? clamp(((g.progress || 0) - 0.82) / 0.1, 0, 1) : 0;
+    st.guardAlpha = lerp(st.guardAlpha, 1 - endFade, 1 - Math.exp(-dt * 3));
+
+    // 警報與特效
+    if (g.phase === 'alarm') { st.alarm = Math.min(1, st.alarm + dt * 4); st.alarmT += dt; }
+    else st.alarm = Math.max(0, st.alarm - dt * 1.5);
+    st.shake = Math.max(0, st.shake - dt * 2.5);
+    st.flash = Math.max(0, st.flash - dt * 2.2);
+    st.lightning = Math.max(0, st.lightning - dt * 5);
+    st.nextLightning -= dt;
+    if (st.nextLightning <= 0) {
+      st.lightning = 1;
+      st.nextLightning = 9 + Math.random() * 16;
+      setTimeout(() => { st.lightning = 0.7; }, 160);
+      onLightning && onLightning();
+    }
+    st.letterbox = lerp(st.letterbox, mode === 'title' ? 1 : 0, 1 - Math.exp(-dt * 3));
+    st.fade = Math.max(0, st.fade - dt * 0.8);
+    if (mode === 'result' && g.success) st.vaultOpen = Math.min(1, st.vaultOpen + dt * 0.35);
+    else if (mode !== 'result') st.vaultOpen = Math.max(0, st.vaultOpen - dt);
+    updateSparks(dt);
+
+    // 鏡頭
+    let camTarget;
+    if (mode === 'title') camTarget = 200 + Math.sin(st.t * 0.05) * 160;
+    else camTarget = st.thiefX - viewW * 0.34;
+    if (mode === 'result' && g.success) camTarget = VAULT_X + 210 - viewW * 0.5;
+    camTarget = clamp(camTarget, -40, VAULT_X + 700 - viewW);
+    st.camX = lerp(st.camX, camTarget, 1 - Math.exp(-dt * (mode === 'title' ? 0.8 : 2.5)));
+
+    draw(g);
+  }
+
+  function draw(g) {
+    const vTop = -offY, vBot = V_H + offY;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = C.void;
+    ctx.fillRect(0, 0, W, H);
+    const shx = (Math.random() - 0.5) * st.shake * 14, shy = (Math.random() - 0.5) * st.shake * 10;
+    ctx.setTransform(scale, 0, 0, scale, shx * scale, (offY + shy) * scale);
+
+    drawBackground(vTop, vBot);
+    drawMoonShafts();
+    drawBeacons();
+
+    // 中景與角色先畫一次，再畫地板倒影
+    const mid = () => {
+      for (const e of EXHIBITS) drawExhibit(e);
+      for (const l of LASERS) drawLaser(l);
+      drawVault(vTop);
+    };
+    mid();
+
+    const thiefSX = sx(st.thiefX);
+    const lit = st.alarm > 0 ? st.alarm : st.guardAim * 0.5;
+    const actors = () => {
+      const fig = drawGuard(g.suspicion || 0);
+      drawFigure(thiefSX, FLOOR, {
+        kind: 'thief', facing: st.thiefFacing, phase: st.walkPhase, breath: st.breath,
+        crouch: st.crouch, walkAmp: st.thiefWalk,
+        rim: lit > 0.4 ? C.rimWarm : C.rimCold, rimDir: lit > 0.4 ? 1 : -1,
+      });
+      return fig;
+    };
+
+    // 倒影
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, FLOOR, viewW, vBot - FLOOR); ctx.clip();
+    ctx.translate(0, FLOOR * 2);
+    ctx.scale(1, -1);
+    ctx.globalAlpha = 0.22;
+    mid();
+    actors();
+    ctx.restore();
+    drawFloor(vBot);
+
+    const fig = actors();
+    drawFlashlight(fig, thiefSX);
+    drawSparks();
+
+    // 躲藏時周圍壓暗
+    if (st.hide > 0.01) {
+      const r = ctx.createRadialGradient(thiefSX, FLOOR - 60, 30, thiefSX, FLOOR - 60, 420);
+      r.addColorStop(0, `rgba(0,0,0,${0.0})`);
+      r.addColorStop(1, `rgba(0,0,0,${0.35 * st.hide})`);
+      ctx.fillStyle = r;
+      ctx.fillRect(0, vTop, viewW, vBot - vTop);
+    }
+
+    drawForeground(vTop, vBot);
+    post(vTop, vBot, g);
+  }
+
+  function post(vTop, vBot, g) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // 調色：暗部偏青、亮部偏暖
+    ctx.globalCompositeOperation = 'soft-light';
+    ctx.fillStyle = 'rgba(30,70,110,0.35)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+
+    // 懷疑度造成的紅色壓迫感
+    const danger = clamp(((g.suspicion || 0) - 40) / 60, 0, 1);
+    if (danger > 0 || st.alarm > 0) {
+      const a = Math.max(danger * 0.35, st.alarm * (0.35 + 0.25 * Math.sin(st.alarmT * 14)));
+      const rg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75);
+      rg.addColorStop(0, `rgba(${C.red},0)`);
+      rg.addColorStop(1, `rgba(${C.red},${a})`);
+      ctx.fillStyle = rg;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 暗角
+    if (!vignette) {
+      vignette = ctx.createRadialGradient(W / 2, H * 0.48, Math.min(W, H) * 0.35, W / 2, H / 2, Math.hypot(W, H) * 0.6);
+      vignette.addColorStop(0, 'rgba(0,0,0,0)');
+      vignette.addColorStop(1, 'rgba(0,0,0,0.75)');
+    }
+    ctx.fillStyle = vignette;
+    ctx.fillRect(0, 0, W, H);
+
+    if (st.flash > 0) {
+      ctx.fillStyle = `rgba(${st.flashColor},${st.flash * 0.6})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // 底片顆粒
+    if (grain.length) {
+      const gc = grain[Math.floor(st.t * 24) % grain.length];
+      ctx.globalAlpha = 0.07;
+      ctx.globalCompositeOperation = 'overlay';
+      const pat = ctx.createPattern(gc, 'repeat');
+      ctx.fillStyle = pat;
+      ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+    }
+
+    // 電影黑邊
+    if (st.letterbox > 0.01) {
+      const bh = H * 0.09 * st.letterbox;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, W, bh);
+      ctx.fillRect(0, H - bh, W, bh);
+    }
+    if (st.fade > 0) {
+      ctx.fillStyle = `rgba(0,0,0,${st.fade})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+  }
+
+  return {
+    resize,
+    frame,
+    caught() {
+      st.shake = 1;
+      st.flash = 1;
+      st.flashColor = C.red;
+      spawnSparks(st.thiefX, FLOOR - 70, 18, C.red);
+    },
+    lockpick() {
+      st.flash = 0.5;
+      st.flashColor = '120,220,255';
+      spawnSparks(st.thiefX + 10, FLOOR - 80, 26, '120,220,255');
+    },
+    vaultOpened() {
+      st.flash = 0.8;
+      st.flashColor = C.gold;
+      st.shake = 0.4;
+      spawnSparks(VAULT_X + 210, 330, 80, C.gold);
+    },
+    reset() {
+      st.thiefX = START_X;
+      st.guardX = START_X + 560;
+      st.vaultOpen = 0;
+      st.guardAlpha = 1;
+      st.alarm = 0;
+      st.hide = 0;
+    },
+    onLightning(fn) { onLightning = fn; },
+  };
+}

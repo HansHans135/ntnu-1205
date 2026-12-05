@@ -1,0 +1,188 @@
+// 端對端檢查：啟動 dev server，用 Playwright 跑一遍示範模式並截圖。
+// 用法：npm run e2e（截圖輸出到 E2E_OUT，預設 test-results/）
+import { createServer } from 'vite';
+import { chromium } from 'playwright';
+import { mkdirSync } from 'node:fs';
+
+const OUT = process.env.E2E_OUT || 'test-results';
+mkdirSync(OUT, { recursive: true });
+
+const server = await createServer({ server: { port: 5199, strictPort: true }, logLevel: 'error' });
+await server.listen();
+const base = 'http://localhost:5199';
+const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+const errors = [];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let failed = false;
+const check = (cond, msg) => { console.log(`${cond ? '✔' : '✘'} ${msg}`); if (!cond) failed = true; };
+
+async function open(viewport, query = '') {
+  const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+  page.on('pageerror', e => errors.push(`pageerror: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error' && !/favicon|fonts\.g|status of (400|404|502|503)/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  await page.goto(`${base}/${query}`);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await sleep(1800);
+  return page;
+}
+
+try {
+  // ── 桌機 ──
+  const page = await open({ width: 1440, height: 900 }, '?speed=12');
+  await page.screenshot({ path: `${OUT}/01-title.png` });
+  await page.click('[data-action=qr]');
+  await sleep(500);
+  check(await page.isVisible('#qr-canvas'), '首頁可以打開手機掃碼 QR Code');
+  await page.screenshot({ path: `${OUT}/01b-qr.png` });
+  await page.click('[data-action=briefing]');
+  await sleep(900);
+  await page.click('[data-mode=demo]');
+  await page.click('[data-min="1"]');
+  await page.screenshot({ path: `${OUT}/02-briefing.png` });
+  await page.click('[data-action=start]');
+  await sleep(1200);
+  check(await page.isVisible('#screen-game[data-active]'), '示範模式進入遊戲畫面');
+  await sleep(1000);
+  await page.screenshot({ path: `${OUT}/03-sneak.png` });
+  const p1 = await page.evaluate(() => window.__ft.engine.state.focusSec);
+  check(p1 > 5, `專心時進度前進（${p1.toFixed(1)} 秒）`);
+
+  // 看手機 → 躲藏
+  await page.click('[data-signal=phone]');
+  await sleep(250);
+  const phase1 = await page.evaluate(() => window.__ft.engine.state.phase);
+  await page.screenshot({ path: `${OUT}/04-hide.png` });
+  check(['hide', 'alarm'].includes(phase1), `看手機後警衛起疑（${phase1}）`);
+  await sleep(400);
+  const caught = await page.evaluate(() => window.__ft.engine.state.caught);
+  check(caught >= 1, `懷疑度 100 被抓（${caught} 次）`);
+  await page.screenshot({ path: `${OUT}/05-alarm.png` });
+  await page.click('[data-signal=phone]');
+
+  // 模擬 commit → 開鎖器
+  await page.click('[data-action=fake-commit]');
+  await sleep(100);
+  const picks = await page.evaluate(() => window.__ft.engine.state.lockpicks);
+  check(picks === 1, '模擬 commit 取得開鎖器');
+  await page.keyboard.press('l');
+  await sleep(100);
+  check(await page.evaluate(() => window.__ft.engine.state.lockpicksUsed) === 1, '按 L 使用開鎖器');
+
+  // 等到完成
+  await page.waitForFunction(() => window.__ft.engine.state.finished, null, { timeout: 30000 });
+  check(await page.evaluate(() => window.__ft.engine.state.success), '累積專注達標，打開金庫');
+  await sleep(1400);
+  await page.screenshot({ path: `${OUT}/06-vault.png` });
+  await page.waitForSelector('#screen-result[data-active]', { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector('#res-source').textContent !== '正在撰寫…', null, { timeout: 25000 });
+  await sleep(6000);
+  await page.screenshot({ path: `${OUT}/07-result.png` });
+  const report = await page.textContent('#res-report');
+  check(report.length > 30, `戰報有內容（${await page.textContent('#res-source')}，${report.length} 字）`);
+  const stats = await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:v1')));
+  check(stats.heists === 1 && stats.coins > 0 && stats.streak === 1, `戰績寫入 localStorage（金幣 ${stats.coins}）`);
+
+  await page.click('#screen-result [data-action=home]');
+  await sleep(1500);
+  check((await page.textContent('[data-stat=heists]')) === '1', '回首頁後顯示成功潛入次數');
+
+  // 撤退流程
+  await page.click('[data-action=briefing]');
+  await sleep(700);
+  await page.click('[data-action=start]');
+  await sleep(1500);
+  await page.click('[data-action=abort]');
+  await page.waitForSelector('#screen-result[data-active]', { timeout: 8000 });
+  check((await page.textContent('#res-title')) === '行動中止', '撤退後顯示行動中止');
+  await page.close();
+
+  // ── 鏡頭模式（Chromium 假鏡頭 + 真的 MediaPipe 模型）──
+  const c = await open({ width: 1280, height: 800 });
+  await c.context().grantPermissions(['camera', 'microphone']);
+  await c.click('[data-action=briefing]');
+  await sleep(700);
+  await c.click('[data-mode=camera]');
+  await c.click('[data-min="5"]');
+  await c.click('[data-action=start]');
+  await c.waitForSelector('#screen-game[data-active]', { timeout: 60000 });
+  check(true, '鏡頭模式：模型載入、麥克風底噪量測完成，進入遊戲');
+  // 假鏡頭畫面裡沒有人 → 幾秒後應判定離開座位（進入 6 秒寬限）
+  await c.waitForFunction(() => window.__ft.engine.state.awaySec > 0, null, { timeout: 15000 }).then(
+    () => check(true, '鏡頭模式：畫面沒有人時偵測到離開座位'),
+    () => check(false, '鏡頭模式：畫面沒有人時偵測到離開座位'));
+  await sleep(1500);
+  await c.screenshot({ path: `${OUT}/08-camera.png` });
+  await c.click('[data-action=abort]');
+  await sleep(500);
+  await c.close();
+
+  // ── 手機蓋下模式（模擬方向感測器）──
+  const ph = await open({ width: 390, height: 844 });
+  const orient = (beta, gamma = 0) => ph.evaluate(([b, g]) => window.dispatchEvent(Object.assign(new Event('deviceorientation'), { beta: b, gamma: g, alpha: 0 })), [beta, gamma]);
+  await ph.click('[data-action=briefing]');
+  await sleep(700);
+  await ph.click('[data-mode=phone]');
+  await ph.click('[data-min="5"]');
+  await ph.click('[data-action=start]');
+  await sleep(600);
+  check(await ph.isVisible('#screen-prep[data-active]'), '手機模式：提示把手機蓋下');
+  await ph.screenshot({ path: `${OUT}/14-m-facedown.png` });
+  for (let i = 0; i < 20; i++) { await orient(178); await sleep(100); }
+  await ph.waitForSelector('#screen-game[data-active]', { timeout: 5000 });
+  check(true, '手機模式：蓋下後自動開始');
+  for (let i = 0; i < 20; i++) { await orient(178); await sleep(100); }
+  const before = await ph.evaluate(() => window.__ft.engine.state.focusSec);
+  check(before > 1, `手機模式：蓋著時進度前進（${before.toFixed(1)} 秒）`);
+  for (let i = 0; i < 60; i++) { await orient(20); await sleep(100); }
+  const st2 = await ph.evaluate(() => window.__ft.engine.state);
+  check(st2.caught >= 1, `手機模式：拿起來就被抓（懷疑度 ${Math.round(st2.suspicion)}，被抓 ${st2.caught} 次）`);
+  await ph.screenshot({ path: `${OUT}/15-m-pickup.png` });
+  await ph.close();
+
+  // ── 手機直式 ──
+  const m = await open({ width: 390, height: 844 }, '?speed=12');
+  await m.screenshot({ path: `${OUT}/10-m-title.png` });
+  await m.click('[data-action=briefing]');
+  await sleep(900);
+  await m.screenshot({ path: `${OUT}/11-m-briefing.png` });
+  await m.click('[data-mode=demo]');
+  await m.click('[data-min="1"]');
+  await m.click('[data-action=start]');
+  await sleep(2500);
+  await m.click('[data-signal=noise]');
+  await sleep(500);
+  await m.screenshot({ path: `${OUT}/12-m-game.png` });
+  const noScroll = await m.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  check(noScroll, '手機版沒有水平捲動');
+  await m.click('[data-signal=noise]');
+  await m.waitForSelector('#screen-result[data-active]', { timeout: 40000 });
+  await sleep(5000);
+  await m.screenshot({ path: `${OUT}/13-m-result.png` });
+  await m.close();
+
+  // ── 手機橫式 ──
+  const l = await open({ width: 844, height: 390 }, '?speed=12');
+  await l.screenshot({ path: `${OUT}/20-l-title.png` });
+  await l.click('[data-action=briefing]');
+  await sleep(700);
+  await l.click('[data-mode=demo]');
+  await l.click('[data-action=start]');
+  await sleep(2000);
+  await l.screenshot({ path: `${OUT}/21-l-game.png` });
+  await l.close();
+
+  // ── API ──
+  const r = await fetch(`${base}/api/heist-report`, { method: 'POST', body: '{"success":true,"focusSec":60}', headers: { 'Content-Type': 'application/json' } });
+  check([200, 502, 503].includes(r.status), `/api/heist-report 回應 ${r.status}`);
+  const g = await fetch(`${base}/api/github-commits?repo=bad&since=2026-01-01`);
+  check(g.status === 400, '/api/github-commits 會擋掉不合法的 repo');
+} catch (e) {
+  console.error(e);
+  failed = true;
+} finally {
+  check(errors.length === 0, `沒有 JS 錯誤${errors.length ? '：\n  ' + errors.join('\n  ') : ''}`);
+  await browser.close();
+  await server.close();
+  process.exit(failed ? 1 : 0);
+}
