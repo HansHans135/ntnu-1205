@@ -14,6 +14,7 @@
 //   floor     地板漸層 [上, 下]（'r,g,b'）
 //   grade     整體調色（soft-light 疊色）
 //   artifacts 五個展示台上的文物（vase gem crown mask egg gold jade chip）
+//   lines     這張地圖警衛專屬的自言自語（會混進 src/game/chatter.js 的平常台詞）
 
 export const MAPS = [
   {
@@ -25,6 +26,7 @@ export const MAPS = [
       wall: ['#0a0e17', '#0d121d', '#0b0f18'], pilaster: '#0f1420', trim: '#141a28', frame: '#1b2333', wainscot: '#0a0e16',
       floor: ['18,24,38', '8,11,18'], grade: 'rgba(30,70,110,0.35)',
       artifacts: ['vase', 'gem', 'crown', 'mask', 'egg'],
+      lines: ['這幅畫一張好幾億，我一個月才三萬。', '雨好大，等等騎車回家又要濕了。', '打雷了……我才不怕呢。'],
     },
   },
   {
@@ -36,6 +38,7 @@ export const MAPS = [
       wall: ['#1c130b', '#26190e', '#150d07'], pilaster: '#2e1f11', trim: '#4a3416', frame: '#4f3818', wainscot: '#1d130a',
       floor: ['44,30,16', '14,9,5'], grade: 'rgba(130,75,20,0.32)',
       artifacts: ['gold', 'crown', 'gem', 'gold', 'egg'],
+      lines: ['拿一條金條應該不會被發現吧？開玩笑的。', '銀行的冷氣比我家還強。', '夕陽好美，可惜我要上夜班。'],
     },
   },
   {
@@ -47,6 +50,7 @@ export const MAPS = [
       wall: ['#1e0707', '#2c0b0b', '#170505'], pilaster: '#3d0e0e', trim: '#6a4614', frame: '#5c3c12', wainscot: '#1b0606',
       floor: ['34,22,16', '10,6,4'], grade: 'rgba(120,30,30,0.3)',
       artifacts: ['vase', 'jade', 'crown', 'mask', 'jade'],
+      lines: ['雪下這麼大，來碗熱湯圓多好。', '聽說半夜會有格格出來散步……', '這玉璧比我的命還值錢。'],
     },
   },
   {
@@ -58,6 +62,7 @@ export const MAPS = [
       wall: ['#070a12', '#0a1119', '#060810'], pilaster: '#0d1822', trim: '#13303c', frame: '#18404c', wainscot: '#071119',
       floor: ['12,24,34', '3,6,10'], grade: 'rgba(70,20,120,0.36)',
       artifacts: ['chip', 'gem', 'egg', 'chip', 'gem'],
+      lines: ['這些晶片比我的薪水還值錢。', '霓虹燈閃得我眼睛好痠。', '實驗室的宵夜只有能量飲料……'],
     },
   },
   {
@@ -69,6 +74,7 @@ export const MAPS = [
       wall: ['#0e1116', '#161b23', '#0b0e13'], pilaster: '#1c222c', trim: '#2a3340', frame: '#323d4b', wainscot: '#0f1319',
       floor: ['26,32,42', '8,10,14'], grade: 'rgba(40,60,95,0.3)',
       artifacts: ['gem', 'egg', 'chip', 'gem', 'crown'],
+      lines: ['在太空吃泡麵，湯會飄起來……', '從這裡看，家就在那顆藍色的球上。', '太空站的宵夜只有牙膏狀的咖哩。'],
     },
   },
   {
@@ -80,6 +86,7 @@ export const MAPS = [
       wall: ['#150c07', '#20140b', '#110905'], pilaster: '#2c1b0e', trim: '#3a2711', frame: '#3e2a15', wainscot: '#170e07',
       floor: ['40,28,18', '12,8,5'], grade: 'rgba(90,55,25,0.26)',
       artifacts: ['vase', 'egg', 'mask', 'crown', 'gem'],
+      lines: ['壁爐好暖，好想睡……不行，要撐住。', '極光好美，可惜我要上班。', '好想吃一碗薑母鴨。'],
     },
   },
 ];

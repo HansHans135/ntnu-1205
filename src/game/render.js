@@ -2,6 +2,7 @@
 // 座標系：虛擬高度 720 單位，地板在 y = FLOOR。x 為世界座標，鏡頭跟著小偷走。
 
 import { MAPS } from './maps.js';
+import { pickLine } from './chatter.js';
 
 const V_H = 720;
 const FLOOR = 540;
@@ -115,6 +116,11 @@ export function createRenderer(canvas) {
     fade: 1,
     lastProgress: 0,
     knockback: 0,
+    talk: null,      // 警衛的對話泡泡 { target: 'primary' | 增援警衛, text, kind, t, life }
+    nextTalk: 6,     // 幾秒後隨機自言自語
+    wasAlert: false,
+    wasAlarm: false,
+    recentLines: [],
   };
   let onLightning = null;
 
@@ -1153,6 +1159,103 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
+  // ── 警衛自言自語（台詞在 src/game/chatter.js，各地圖專屬台詞在 theme.lines）──
+  function say(target, kind) {
+    if (!target) return;
+    const text = pickLine(kind, { extra: theme.lines || [], recent: st.recentLines });
+    st.talk = { target, text, kind, t: 0, life: 3.2 + text.length * 0.09 };
+  }
+
+  function guardList() {
+    return [
+      { ref: 'primary', x: st.guardX, alpha: st.guardAlpha },
+      ...st.extras.filter(e => !e.ko).map(e => ({ ref: e, x: e.x, alpha: e.alpha })),
+    ];
+  }
+
+  function updateChatter(dt, alert, mode, g) {
+    if (mode === 'result' || g.success) { st.talk = null; return; }
+    const tk = st.talk;
+    if (tk) {
+      tk.t += dt;
+      if (tk.t > tk.life || (tk.target !== 'primary' && !st.extras.includes(tk.target))) st.talk = null;
+    }
+    const list = guardList();
+    const nearest = () => list.reduce((b, c) => (!b || Math.abs(c.x - st.thiefX) < Math.abs(b.x - st.thiefX) ? c : b), null)?.ref;
+    const alarm = g.phase === 'alarm';
+    if (mode === 'game') {
+      if (alarm && !st.wasAlarm) say(nearest(), 'alarm');
+      else if (alert && !st.wasAlert && !alarm) say(nearest(), 'suspicious');
+      else if (!alert && st.wasAlert) say(nearest(), 'calm');
+    }
+    st.wasAlarm = alarm;
+    st.wasAlert = alert;
+    // 平常每 9～19 秒隨機挑一位看得到的警衛講一句；守在金庫門口時講門口的台詞
+    st.nextTalk -= dt;
+    if (st.nextTalk <= 0) {
+      st.nextTalk = 9 + Math.random() * 10;
+      if (!st.talk && !alert) {
+        const vis = list.filter(c => c.alpha > 0.5 && sx(c.x) > 60 && sx(c.x) < viewW - 60);
+        const pick = vis[Math.floor(Math.random() * vis.length)];
+        if (pick) say(pick.ref, pick.x >= DOOR_X - 60 ? 'door' : 'idle');
+      }
+    }
+  }
+
+  // 對話泡泡：畫在最上層（調色之後），警衛在畫面外時泡泡貼著畫面邊緣、不畫尾巴
+  function drawTalk(figs) {
+    const tk = st.talk;
+    if (!tk) return;
+    let fig = null, gx;
+    if (tk.target === 'primary') {
+      fig = figs[0]?.[0];
+      gx = st.guardX;
+    } else {
+      const i = st.extras.indexOf(tk.target);
+      if (i < 0) return;
+      fig = figs[i + 1]?.[0];
+      gx = tk.target.x;
+    }
+    const ax = fig ? fig.head.x : sx(gx);
+    const ay = fig ? fig.head.y - 64 : FLOOR - 70;
+    const a = Math.min(1, tk.t * 6, (tk.life - tk.t) * 3);
+    if (a <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.font = '500 15px "Noto Sans TC", "PingFang TC", sans-serif';
+    const maxW = Math.min(210, viewW - 40);
+    const lines = [];
+    let cur = '';
+    for (const ch of tk.text) {
+      // 標點不放在行首，寧可讓這一行稍微超出
+      if (cur && ctx.measureText(cur + ch).width > maxW && !'，。！？、…）」'.includes(ch)) { lines.push(cur); cur = ch; } else cur += ch;
+    }
+    if (cur) lines.push(cur);
+    const lh = 20, padX = 12, padY = 9;
+    const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + padX * 2;
+    const h = lines.length * lh + padY * 2;
+    const bx = clamp(ax - w / 2, 8, viewW - w - 8);
+    const by = ay - h;
+    const loud = tk.kind === 'alarm' || tk.kind === 'suspicious';
+    ctx.fillStyle = loud ? 'rgba(255,238,218,0.96)' : 'rgba(235,229,214,0.93)';
+    roundRect(bx, by, w, h, 8);
+    ctx.fill();
+    if (loud) {
+      ctx.strokeStyle = tk.kind === 'alarm' ? `rgb(${C.red})` : `rgb(${C.gold})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    if (ax > bx + 10 && ax < bx + w - 10) {
+      ctx.beginPath();
+      ctx.moveTo(ax - 7, by + h - 1); ctx.lineTo(ax + 7, by + h - 1); ctx.lineTo(ax + 1, by + h + 10);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = '#0b0e16';
+    ctx.textBaseline = 'top';
+    lines.forEach((l, i) => ctx.fillText(l, bx + padX, by + padY + i * lh + 1));
+    ctx.restore();
+  }
+
   // 多出來的警衛跟著遊戲狀態的人數：多了就從畫面右邊走進來，少了（被 commit 打暈）就讓最後來的那位倒下
   const EXTRA_SLOTS = [-80, 110, 30, 190]; // 各自巡邏中心相對主警衛的偏移，避免疊在一起
   function syncExtras(n) {
@@ -1167,10 +1270,12 @@ export function createRenderer(canvas) {
       };
       alive.push(e);
       st.extras.push(e);
+      say(e, 'arrive');
     }
     while (alive.length > n) {
       const e = alive.pop();
       e.ko = 0.001;
+      say(e, 'ko');
       spawnSparks(e.x, FLOOR - 100, 24, C.gold);
       st.flash = Math.max(st.flash, 0.35);
       st.flashColor = C.gold;
@@ -1420,6 +1525,7 @@ export function createRenderer(canvas) {
       e.alpha = lerp(e.alpha, 1 - endFade, 1 - Math.exp(-dt * 3));
     }
     st.extras = st.extras.filter(e => !e.ko || e.koT < 2.4);
+    updateChatter(dt, alert, mode, g);
 
     // 警報與特效
     if (g.phase === 'alarm') { st.alarm = Math.min(1, st.alarm + dt * 4); st.alarmT += dt; }
@@ -1499,7 +1605,8 @@ export function createRenderer(canvas) {
     ctx.restore();
     drawFloor(vBot);
 
-    for (const [fig, gd] of actors()) drawFlashlight(fig, thiefSX, gd);
+    const figs = actors();
+    for (const [fig, gd] of figs) drawFlashlight(fig, thiefSX, gd);
     drawSparks();
 
     // 躲藏時周圍壓暗
@@ -1513,6 +1620,8 @@ export function createRenderer(canvas) {
 
     drawForeground(vTop, vBot);
     post(vTop, vBot, g);
+    ctx.setTransform(scale, 0, 0, scale, 0, offY * scale);
+    drawTalk(figs);
   }
 
   function post(vTop, vBot, g) {
@@ -1633,6 +1742,9 @@ export function createRenderer(canvas) {
       st.vaultOpen = 0;
       st.guardAlpha = 1;
       st.extras = [];
+      st.talk = null;
+      st.nextTalk = 6;
+      st.wasAlert = st.wasAlarm = false;
       st.alarm = 0;
       st.hide = 0;
     },
