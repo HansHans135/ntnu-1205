@@ -1353,6 +1353,11 @@ export function createRenderer(canvas) {
 
   // ── 前景 ──
   function drawForeground(vTop, vBot) {
+    // 67 被抓包的過場：前景的柱子、紅龍柱淡出，不擋住警衛打小偷
+    const fgAlpha = st.bust ? clamp(1 - st.bust.t * 2, 0, 1) : 1;
+    if (fgAlpha <= 0) return;
+    ctx.save();
+    ctx.globalAlpha = fgAlpha;
     for (const px of FG_PILLARS) {
       const x = sx(px, FG_PARALLAX);
       if (x < -200 || x > viewW + 200) continue;
@@ -1382,6 +1387,7 @@ export function createRenderer(canvas) {
         ctx.beginPath(); ctx.moveTo(x, FLOOR + 46); ctx.quadraticCurveTo((x + x2) / 2, FLOOR + 90, x2, FLOOR + 46); ctx.stroke();
       }
     }
+    ctx.restore();
   }
 
   function drawFloor(vBot) {

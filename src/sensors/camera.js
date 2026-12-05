@@ -23,9 +23,9 @@ const SNAP_W = 512;
 const HAND_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 const HAND_EVERY = 3;      // 平常每幾次跑一次手部偵測；畫面裡有兩隻手時改成每次都跑，才追得上擺動
 const HAND_UP_MS = 1200;   // 最後一次看到兩隻手之後多久還維持高頻偵測
-const SIX7_MS = 2500;      // 在這段時間內
-const SIX7_SWAPS = 3;      // 左右手高低至少交換幾次才算 67
-const SIX7_AMP = 0.4;      // 兩手高度差超過手掌長度的多少才算「一上一下」
+const SIX7_MS = 3000;      // 在這段時間內
+export const SIX7_SWAPS = 3; // 左右手高低至少交換幾次才算 67（監視器畫面也會顯示）
+const SIX7_AMP = 0.3;      // 兩手高度差超過手掌長度的多少才算「一上一下」
 
 export function createCameraSensor({ snapshots = true } = {}) {
   const video = document.createElement('video');
@@ -44,6 +44,8 @@ export function createCameraSensor({ snapshots = true } = {}) {
     snapshots: { focus: null, up: null },
     snapping: snapshots, // 還要不要截圖；通緝令開始做之後 main.js 會關掉
     onSixSeven: null,    // 偵測到 67 手勢時呼叫（一場只會叫一次）
+    // 手部偵測的結果，給監視器畫面畫骨架用：null = 模型還沒載入；每跑一次換一個新物件
+    hands: null,
     interval: MIN_INTERVAL, // 目前的辨識間隔（毫秒），除錯用
     video,
     status: 'idle',
@@ -128,7 +130,11 @@ export function createCameraSensor({ snapshots = true } = {}) {
     });
     HandLandmarker.createFromOptions(fileset, opts('GPU'))
       .catch(() => HandLandmarker.createFromOptions(fileset, opts('CPU')))
-      .then(h => { if (timer !== null || out.status === 'camera') hands = h; else h.close(); })
+      .then(h => {
+        if (timer === null && out.status !== 'camera') return h.close();
+        hands = h;
+        out.hands = { landmarks: [], d: 0, side: 0, swaps: 0 };
+      })
       .catch(() => {});
   }
 
@@ -144,6 +150,7 @@ export function createCameraSensor({ snapshots = true } = {}) {
     }
     const now = performance.now();
     const lms = res.landmarks || [];
+    out.hands = { landmarks: lms, d: 0, side: sixSide, swaps: sixSwaps.filter(t => now - t < SIX7_MS).length };
     if (lms.length < 2) return;
     handsSeenAt = lastPerson = now; // 舉著兩隻手的時候人一定在
     const palm = lm => [0, 5, 9, 13, 17].reduce((y, i) => y + lm[i].y, 0) / 5;
@@ -156,6 +163,7 @@ export function createCameraSensor({ snapshots = true } = {}) {
       sixSide = side;
     }
     sixSwaps = sixSwaps.filter(t => now - t < SIX7_MS);
+    out.hands = { landmarks: lms, d, side, swaps: sixSwaps.length };
     if (sixSwaps.length >= SIX7_SWAPS && !sixFired) {
       sixFired = true;
       out.onSixSeven?.();

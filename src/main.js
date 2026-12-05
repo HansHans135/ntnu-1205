@@ -5,7 +5,7 @@ import { music, sfx, restMusic } from './audio/music.js';
 import { createRestScene } from './game/rest.js';
 import { TUTORIAL, newSim, stepSim, tutorialScene, crossedCues, shouldShowTutorial, tutorialSeen, markTutorialSeen } from './game/tutorial.js';
 import { loadCareer, saveCareer, applySession, levelInfo, currentStage, stageChecks, allCleared, STAGES, CHAPTERS, chapterOf } from './services/career.js';
-import { createCameraSensor } from './sensors/camera.js';
+import { createCameraSensor, SIX7_SWAPS } from './sensors/camera.js';
 import { createMicSensor } from './sensors/mic.js';
 import { createPhoneSensor } from './sensors/phone.js';
 import { createRemoteHost, startRemoteController } from './sensors/remote.js';
@@ -707,13 +707,15 @@ function updateHud() {
 // 監視器畫面：影像直接用 <video> 顯示（鏡像、灰階交給 CSS 由 GPU 處理），
 // canvas 只疊偵測框與掃描線，而且只在辨識結果更新時重畫（一秒幾次，不是每幀）
 const feedCtx = $('#feed-canvas').getContext('2d');
-let feedDets = null;
+let feedDets = null, feedHands = null;
+const HAND_BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
 function drawFeed() {
   const cam = sensors.camera;
   const v = cam.video;
   if (!v.isConnected) $('#feed').prepend(v);
-  if (v.readyState < 2 || cam.detections === feedDets) return;
+  if (v.readyState < 2 || (cam.detections === feedDets && cam.hands === feedHands)) return;
   feedDets = cam.detections;
+  feedHands = cam.hands;
   const c = feedCtx.canvas;
   feedCtx.clearRect(0, 0, c.width, c.height);
   feedCtx.save();
@@ -728,7 +730,36 @@ function drawFeed() {
     const { originX, originY, width, height } = d.box;
     feedCtx.strokeRect(originX * kx, originY * ky, width * kx, height * ky);
   }
+  // 手部骨架（67 手勢）：兩隻手都看到時，掌心連一條線，哪邊比較高變色
+  const hands = feedHands?.landmarks || [];
+  const two = hands.length >= 2;
+  for (const lm of hands) {
+    feedCtx.strokeStyle = two ? 'rgba(255,190,90,0.95)' : 'rgba(120,230,160,0.9)';
+    feedCtx.lineWidth = 1.5;
+    feedCtx.beginPath();
+    for (const [a, b] of HAND_BONES) {
+      feedCtx.moveTo(lm[a].x * c.width, lm[a].y * c.height);
+      feedCtx.lineTo(lm[b].x * c.width, lm[b].y * c.height);
+    }
+    feedCtx.stroke();
+  }
+  if (two) {
+    const palm = lm => [0, 5, 9, 13, 17].reduce((p, i) => ({ x: p.x + lm[i].x / 5, y: p.y + lm[i].y / 5 }), { x: 0, y: 0 });
+    const [a, b] = hands.slice(0, 2).map(palm);
+    feedCtx.strokeStyle = feedHands.side ? '#e5384a' : 'rgba(255,255,255,0.6)';
+    feedCtx.lineWidth = 2;
+    feedCtx.beginPath();
+    feedCtx.moveTo(a.x * c.width, a.y * c.height);
+    feedCtx.lineTo(b.x * c.width, b.y * c.height);
+    feedCtx.stroke();
+  }
   feedCtx.restore();
+  // 67 偵測狀態：手數、兩手高度差（手掌長度的倍數，超過 SIX7_AMP 才算一上一下）、最近幾秒內交換幾次（滿 SIX7_SWAPS 觸發）
+  feedCtx.fillStyle = 'rgba(0,0,0,0.65)';
+  feedCtx.fillRect(0, c.height - 30, c.width, 30);
+  feedCtx.font = '600 17px "JetBrains Mono", monospace';
+  feedCtx.fillStyle = feedHands?.side ? '#ff6b7a' : 'rgba(255,190,90,0.95)';
+  feedCtx.fillText(feedHands ? `手${hands.length} Δ${feedHands.d.toFixed(2)} 67:${feedHands.swaps}/${SIX7_SWAPS}` : '手部模型載入中…', 8, c.height - 9);
   for (const d of feedDets) {
     if (d.label !== 'cell phone' && d.label !== 'person') continue;
     const { originX, originY, width } = d.box;
