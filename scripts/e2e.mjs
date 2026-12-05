@@ -77,14 +77,12 @@ try {
   await page.screenshot({ path: `${OUT}/05-alarm.png` });
   await page.click('[data-signal=phone]');
 
-  // 模擬 commit → 開鎖器
+  // 模擬 commit → 背景安靜地換成鑰匙：不給手動開鎖器、不跳字幕
   await page.click('[data-action=fake-commit]');
   await sleep(100);
-  const picks = await page.evaluate(() => window.__ft.engine.state.lockpicks);
-  check(picks === 1, '模擬 commit 取得開鎖器');
-  await page.keyboard.press('l');
-  await sleep(100);
-  check(await page.evaluate(() => window.__ft.engine.state.lockpicksUsed) === 1, '按 L 使用開鎖器');
+  const st = await page.evaluate(() => ({ keys: window.__ft.engine.state.keys, picks: window.__ft.engine.state.lockpicks }));
+  check(st.keys === 1 && st.picks === 0, '模擬 commit 安靜地換成鑰匙（不是手動開鎖器）');
+  check(!/commit|開鎖器|鑰匙/.test(await page.textContent('#subtitle')), 'commit 不跳字幕打斷專注');
 
   // 等到完成
   await page.waitForFunction(() => window.__ft.engine.state.finished, null, { timeout: 30000 });
@@ -108,7 +106,7 @@ try {
   const lock = await crackVault(page);
   check(lock?.opened && !lock.perfect && lock.bonus === 20, `密碼鎖解開（獎勵 ${lock?.bonus}，失手過不算完美）`);
   await sleep(1300);
-  check(await page.evaluate(b => window.__ft.engine.state.coins, coinsBefore) === coinsBefore + 20, '密碼鎖獎勵加進這場金幣');
+  check(await page.evaluate(() => window.__ft.engine.state.coins - (window.__ft.engine.state.stageBonus || 0)) === coinsBefore + 20, '密碼鎖獎勵加進這場金幣（不含過關獎勵）');
   check(await page.isHidden('#vault-game'), '密碼鎖結束後關閉');
   await sleep(1400);
   await page.screenshot({ path: `${OUT}/06-vault.png` });
@@ -125,8 +123,27 @@ try {
   const loot = await page.evaluate(() => ({ shown: !document.querySelector('#res-loot').hidden, name: document.querySelector('#res-loot-name').textContent, saved: Object.keys(JSON.parse(localStorage.getItem('focus-thief:loot') || '{}')).length }));
   check(loot.shown && loot.name && loot.saved === 1, `打開金庫抽到戰利品（${loot.name}）`);
 
-  await page.click('#screen-result [data-action=home]');
+  // 關卡：第一關「打開金庫」就過關
+  check(await page.evaluate(() => document.querySelector('#res-stage.passed') !== null), '結算顯示過關（第一關）');
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:career')).cleared === 1), '關卡進度寫入 localStorage');
+
+  // 休息時間：安全屋畫面、贓物袋揭曉 commit 鑰匙、經驗值
+  await page.click('[data-action=rest]');
+  await sleep(600);
+  check(await page.isVisible('#screen-rest[data-active]'), '進入休息畫面');
+  check(await page.evaluate(() => window.__ft.rest?.total === 60), '短行動休息 1 分鐘');
+  await page.waitForSelector('.reveal-card.bag.show', { timeout: 6000 });
+  check((await page.textContent('.reveal-card.bag')).includes('+1 把鑰匙'), '休息時揭曉 commit 換來的鑰匙');
+  await page.waitForSelector('.reveal-card.xp.show', { timeout: 6000 });
+  await sleep(1600);
+  await page.screenshot({ path: `${OUT}/07b-rest.png` });
+  await page.waitForSelector('#rest-again:not([hidden])', { timeout: 15000 });
+  check(true, '休息倒數結束後出現「再潛入一次」');
+  await page.screenshot({ path: `${OUT}/07c-rest-done.png` });
+
+  await page.click('#screen-rest [data-action=home]');
   await sleep(1500);
+  check((await page.textContent('#career-lv')).startsWith('Lv.'), '首頁顯示生涯等級');
   check((await page.textContent('[data-stat=heists]')) === '1', '回首頁後顯示成功潛入次數');
   check(/^[1-9]\d*\/\d+$/.test(await page.textContent('#archive-count')), '首頁檔案室顯示成就數');
 

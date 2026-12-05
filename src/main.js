@@ -1,11 +1,13 @@
 import { createEngine, SIGNAL_LABELS, computeCoins } from './game/engine.js';
 import { createRenderer } from './game/render.js';
 import { createVaultLock, TIME_LIMIT as VAULT_TIME } from './game/vault.js';
-import { music, sfx } from './audio/music.js';
+import { music, sfx, restMusic } from './audio/music.js';
+import { createRestScene } from './game/rest.js';
+import { loadCareer, saveCareer, applySession, levelInfo, currentStage, stageChecks, allCleared, STAGES } from './services/career.js';
 import { createCameraSensor } from './sensors/camera.js';
 import { createMicSensor } from './sensors/mic.js';
 import { createPhoneSensor } from './sensors/phone.js';
-import { loadStats, recordSession, currentStreak } from './services/storage.js';
+import { loadStats, recordSession, currentStreak, dayKey } from './services/storage.js';
 import { SKINS, ITEMS, loadShop, saveShop, balance, buy, equip, takeLoadout, skinLook } from './services/shop.js';
 import { MAPS, mapTheme } from './game/maps.js';
 import { LOOT, RARITY, rollLoot, addLoot, loadLoot, saveLoot } from './services/loot.js';
@@ -39,6 +41,7 @@ let snaps = null;   // 鏡頭模式的隨機截圖（專注／抬頭），感測
 let poster = null;  // 通緝令／逮捕通知單：{ id, at, kind, status, result }
 let viewing = null; // 全螢幕檢視中的海報：{ id?, kind, image }
 let vault = null;   // 金庫密碼鎖小遊戲：{ lock, resolve, ending }
+let rest = null;    // 休息時間：{ total, left, done, timers }
 
 const canvas = $('#scene');
 const renderer = createRenderer(canvas);
@@ -81,6 +84,34 @@ function refreshTitleStats() {
   $('[data-stat=heists]').textContent = s.heists;
   $('[data-stat=focus]').textContent = `${Math.floor(s.totalFocusSec / 60)} 分`;
   $('#archive-count').textContent = `${Object.keys(loadAchievements()).length}/${ACHIEVEMENTS.length}`;
+  renderCareerChip();
+}
+
+// ── 犯罪生涯：等級與關卡 ──
+function renderCareerChip() {
+  const c = loadCareer();
+  const lv = levelInfo(c.xp);
+  $('#career-lv').textContent = `Lv.${lv.level}`;
+  $('#career-rank').textContent = lv.rank;
+  $('#career-xp').style.width = `${(lv.into / lv.need * 100).toFixed(1)}%`;
+  $('#career-next').textContent = allCleared(c)
+    ? `十個目標全部得手 · ${lv.into}/${lv.need} XP`
+    : `第 ${c.cleared + 1} 關 ${currentStage(c).name} · ${lv.into}/${lv.need} XP`;
+}
+
+function renderMission() {
+  const c = loadCareer();
+  const box = $('#mission');
+  if (allCleared(c)) {
+    box.innerHTML = '<span class="mono dim">MISSION</span><b>全部目標都偷過了</b><p>你已經是傳說。繼續潛入累積經驗，衝更高的等級。</p>';
+    return;
+  }
+  const st = currentStage(c);
+  const demo = prefs.mode === 'demo';
+  const checks = stageChecks(st, null, { demo });
+  box.innerHTML = `<span class="mono dim">MISSION ${String(c.cleared + 1).padStart(2, '0')} / ${STAGES.length}</span>
+    <b>${st.name}<em class="mono">過關 +${st.reward} 金幣</em></b><p>${st.desc}</p>
+    <ul>${checks.map(k => `<li class="${k.waived ? 'waived' : ''}">${k.label}${k.waived ? '<small>（示範模式不計）</small>' : ''}</li>`).join('')}</ul>`;
 }
 
 // ── 簡報設定 ──
@@ -92,6 +123,7 @@ function syncBriefing() {
   $('#mic-toggle').hidden = prefs.mode !== 'camera';
   $('#use-wanted').checked = prefs.wanted;
   $('#wanted-toggle').hidden = prefs.mode !== 'camera';
+  renderMission();
 }
 $$('.mode').forEach(b => b.addEventListener('click', () => {
   prefs.mode = b.dataset.mode;
@@ -242,7 +274,7 @@ function begin(mode) {
   }
   lastLogic = performance.now();
   logicTimer = setInterval(logicTick, 100);
-  window.__ft = { engine, renderer, demoSignals, get poster() { return poster; }, get vault() { return vault?.lock; } };
+  window.__ft = { engine, renderer, demoSignals, get poster() { return poster; }, get vault() { return vault?.lock; }, get rest() { return rest; } };
 }
 
 function setupHud(mode) {
@@ -423,13 +455,13 @@ function onEngineEvent(type, data) {
       subtitle('心流中斷', '分心了。再連續專心一段時間，就能回到心流。', 'warn');
       break;
     case 'commit':
-      sfx.commit();
-      if (data.knocked) {
-        sfx.lockpick();
-        subtitle('偵測到新 commit', `獲得開鎖器 ×${data.n}，還順手打暈了 ${data.knocked} 位警衛！`);
-      } else {
-        subtitle('偵測到新 commit', `獲得開鎖器 ×${data.n}`);
-      }
+      // commit 在背景安靜地換成鑰匙：不出聲、不跳字幕、HUD 也不變，免得打斷正在寫程式的人。休息時才揭曉
+      break;
+    case 'key-auto':
+      // 快被抓時自動用掉一把 commit 鑰匙。這時玩家本來就分心了，提示一下不會打斷專注
+      sfx.lockpick();
+      renderer.lockpick();
+      subtitle('有人替你引開了警衛', '一把神秘的鑰匙派上用場。它是哪來的？休息時揭曉。', 'warn');
       break;
     case 'finish':
       endHeist(data.success);
@@ -485,7 +517,7 @@ function updateHud() {
   put('#hud-flow', 'text', s.flow ? '心流中 · 金幣 +20%' : s.streak >= 5 ? `連續專心 ${fmt(s.streak)} / ${fmt(s.flowAt)}` : '');
   put('#hud-flow', 'class', s.flow ? 'flow-badge mono on' : 'flow-badge mono');
   put('[data-action=lockpick]', 'disabled', s.lockpicks <= 0 || s.phase === 'alarm');
-  put('#hud-coins', 'text', String(computeCoins({ focusSec: s.focusSec, success: false, commits: s.commits, caught: s.caught, flowSec: s.flowSec })));
+  put('#hud-coins', 'text', String(computeCoins({ focusSec: s.focusSec, success: false, commits: 0, caught: s.caught, flowSec: s.flowSec }))); // commit 的金幣休息時才揭曉
 
   // 目前生效中的分心
   const chips = s.active.map(k => `<span>${SIGNAL_LABELS[k]}</span>`);
@@ -562,8 +594,21 @@ async function endHeist(success) {
   // 成功的話先玩金庫密碼鎖，獎勵金幣算進這場再存戰績；中途回首頁也照樣存
   const lock = success ? await playVault() : null;
   if (lock) engine.addVaultBonus(lock.bonus, lock.perfect);
+  // 犯罪生涯：算經驗值、檢查這場有沒有打下目前的關卡；過關獎勵算進這場金幣
+  const career = applySession(loadCareer(), s);
+  saveCareer(career.career);
+  s.stageBonus = career.stageReward;
+  s.coins += career.stageReward;
   const { streakUp, stats } = recordSession({ ...s });
-  const achievements = unlockAchievements({ s: { ...s }, stats, posters: await countPosters(), hour: new Date().getHours() });
+  const unlocked = unlockAchievements({ s: { ...s }, stats, posters: await countPosters(), hour: new Date().getHours() });
+  // 跟 commit 有關的成就也留到休息時才揭曉
+  const LATER = ['coder', 'knockout'];
+  const achievements = unlocked.filter(a => !LATER.includes(a.id));
+  stashReveal({
+    commits: s.commits, keysUsed: s.keysUsed, knocked: s.guardsKnocked, commitCoins: s.commits * 15,
+    xp: career.xp, before: career.before, after: career.after, levelUp: career.levelUp,
+    achievements: unlocked.filter(a => LATER.includes(a.id)).map(a => ({ id: a.id, name: a.name, desc: a.desc })),
+  });
   // 打開金庫就抽一件戰利品，收進檔案室的收藏櫃
   let loot = null;
   if (success) {
@@ -572,7 +617,7 @@ async function endHeist(success) {
     saveLoot(r.col);
     loot = { item, isNew: r.isNew };
   }
-  result = { payload: reportPayload(s), streakUp, stats, achievements, lock, loot };
+  result = { payload: reportPayload(s), streakUp, stats, achievements, lock, loot, career };
   if (screen !== 'game') return;
   music.setTension(0);
   music.setFlow(false);
@@ -957,13 +1002,16 @@ function showResult(success) {
   title.classList.toggle('success', success);
   $('#res-focus').textContent = fmt(s.focusSec);
   $('#res-caught').textContent = s.caught;
-  $('#res-picks').textContent = `${s.lockpicksUsed}/${s.commits + s.bonusLockpicks}`;
-  $('#res-coins').textContent = `+${s.coins}`;
+  $('#res-picks').textContent = `${s.lockpicksUsed}/${s.bonusLockpicks}`;
+  $('#res-coins').textContent = `+${s.coins - s.commits * 15}`; // commit 的金幣休息時才揭曉
   $('#res-streak').textContent = [
     result.lock ? `金庫密碼鎖 +${result.lock.bonus} 金幣${result.lock.perfect ? '（完美）' : ''}` : '',
     s.flowSec >= 1 ? `心流 ${fmt(s.flowSec)}（金幣 +20%）` : '',
     result.streakUp ? `連續專注 ${result.stats.streak} 天` : '',
+    s.commits ? '背包裡好像多了一個沉甸甸的袋子，休息時打開看看' : '',
   ].filter(Boolean).join('　·　');
+  showStage(result.career.stage, s);
+  $('#res-rest').innerHTML = `休息 ${breakLength(s.goalSec) / 60} 分鐘<span class="arrow"></span>`;
   showLoot(result.loot);
   $('#res-achv').innerHTML = '';
   if (result.achievements.length) {
@@ -975,7 +1023,8 @@ function showResult(success) {
   p.innerHTML = '<span class="caret"></span>';
   $('#res-source').textContent = '正在撰寫…';
   const token = ++typing;
-  fetchReport(result.payload).then(({ text, source }) => {
+  // commit 的獎勵休息時才揭曉，戰報先不提
+  fetchReport({ ...result.payload, commits: 0, coins: s.coins - s.commits * 15 }).then(({ text, source }) => {
     if (token !== typing) return;
     result.report = text;
     $('#res-source').textContent = source === 'ai' ? 'AI 生成' : '離線模板';
@@ -1011,6 +1060,7 @@ function narrate() {
 function goHome() {
   prepToken++;
   typing++;
+  stopRest();
   clearInterval(logicTimer);
   stopCommits?.();
   stopSensors();
@@ -1045,6 +1095,188 @@ function toggleQr() {
     : `<code>${url}</code>`;
 }
 
+// ── 關卡結果 ──
+function showStage(stage, s) {
+  const box = $('#res-stage');
+  box.hidden = !stage;
+  if (!stage) return;
+  box.classList.toggle('passed', stage.passed);
+  box.innerHTML = `<span class="mono dim">MISSION ${String(stage.index + 1).padStart(2, '0')}</span>
+    <b>${stage.passed ? `過關！${stage.name}` : `${stage.name}・還差一點`}</b>
+    ${stage.passed ? `<em class="mono">+${stage.reward} 金幣${stage.index + 1 < STAGES.length ? `・下一關：${STAGES[stage.index + 1].name}` : '・全部目標得手'}</em>` : ''}
+    <ul>${stage.checks.map(k => `<li class="${k.ok ? 'ok' : 'no'}">${k.label}</li>`).join('')}</ul>`;
+  if (stage.passed) sfx.achievement();
+}
+
+// ── 休息時間 ──
+// 番茄鐘的休息：一般 5 分鐘，今天每完成第 4 場就長休息 15 分鐘；Demo 用的短行動只休息 1 分鐘
+const REVEAL_KEY = 'focus-thief:stash';
+const REST_TIPS = [
+  '站起來伸展一下肩膀和脖子。',
+  '喝口水，看看窗外遠方 20 秒。',
+  '跟著圓圈呼吸：吸氣四秒，吐氣六秒。',
+  '這段時間別滑手機，讓大腦真的休息。',
+  '起來走一走，讓血液流回腿上。',
+  '閉上眼睛，聽一下音樂就好。',
+];
+const BREATH_IN = 4, BREATH_OUT = 6;
+const restCanvas = $('#rest-scene');
+const restScene = createRestScene(restCanvas);
+
+function breakLength(goalSec) {
+  if (goalSec <= 300) return 60;
+  const today = dayKey();
+  const n = loadStats().sessions.filter(x => x.success && x.at && dayKey(new Date(x.at)) === today).length;
+  return n > 0 && n % 4 === 0 ? 900 : 300;
+}
+
+// 結算時把 commit 的獎勵和經驗值先收起來，休息時才打開；沒休息就留到下次休息一起揭曉
+function loadReveal() {
+  try { const v = JSON.parse(localStorage.getItem(REVEAL_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+function stashReveal(entry) {
+  try { localStorage.setItem(REVEAL_KEY, JSON.stringify([...loadReveal(), entry].slice(-10))); } catch { /* 存不了就算了 */ }
+}
+
+function startRest() {
+  typing++;
+  speechSynthesis?.cancel?.();
+  const total = breakLength(engine?.state.goalSec ?? prefs.minutes * 60);
+  rest = { total, left: total, done: false, timers: [], tip: 0, tipAt: 0 };
+  music.stop();
+  restMusic.start();
+  show('rest');
+  restScene.resize();
+  $('#rest-title').textContent = total >= 900 ? '長休息：好好放鬆一下' : '回安全屋喘口氣';
+  $('#rest-tip').textContent = REST_TIPS[0];
+  $('#rest-skip').hidden = false;
+  $('#rest-again').hidden = true;
+  $('#rest-home').hidden = true;
+  $('#screen-rest').classList.remove('done');
+  buildReveal(loadReveal());
+  try { localStorage.removeItem(REVEAL_KEY); } catch { /* 忽略 */ }
+}
+
+function restFrame(dt) {
+  const r = rest;
+  if (!r.done) {
+    r.left -= dt * SPEED;
+    if (r.left <= 0) finishRest(false);
+  }
+  const elapsed = r.total - Math.max(0, r.left);
+  // 呼吸引導：吸 4 秒、吐 6 秒
+  const cyc = (performance.now() / 1000) % (BREATH_IN + BREATH_OUT);
+  const inhale = cyc < BREATH_IN;
+  const breath = inhale ? ease(cyc / BREATH_IN) : 1 - ease((cyc - BREATH_IN) / BREATH_OUT);
+  restScene.frame(dt, { progress: elapsed / r.total, breath });
+  put('#rest-time', 'text', fmt(Math.ceil(Math.max(0, r.left))));
+  put('#breath', '--b', breath.toFixed(3));
+  put('#breath-text', 'text', inhale ? '吸氣' : '吐氣');
+  r.tipAt += dt;
+  if (r.tipAt > 20 && !r.done) {
+    r.tipAt = 0;
+    r.tip = (r.tip + 1) % REST_TIPS.length;
+    $('#rest-tip').textContent = REST_TIPS[r.tip];
+  }
+}
+const ease = t => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, t)));
+
+// skipped：玩家按了「提早結束」
+function finishRest(skipped) {
+  if (!rest || rest.done) return;
+  rest.done = true;
+  rest.left = 0;
+  if (!skipped) {
+    sfx.chime();
+    navigator.vibrate?.([80, 120, 80]);
+  }
+  $('#screen-rest').classList.add('done');
+  $('#rest-title').textContent = skipped ? '休息結束' : '天亮了，休息結束';
+  $('#rest-tip').textContent = '準備好了就再潛入一次。';
+  $('#rest-skip').hidden = true;
+  $('#rest-again').hidden = false;
+  $('#rest-home').hidden = false;
+}
+
+function stopRest() {
+  if (!rest) return;
+  for (const t of rest.timers) clearTimeout(t);
+  rest = null;
+  restMusic.stop();
+}
+
+// 贓物袋揭曉：卡片一張一張慢慢翻出來，配合休息的節奏，不急
+function buildReveal(entries) {
+  const box = $('#reveal');
+  box.innerHTML = '';
+  const sum = k => entries.reduce((a, e) => a + (e[k] || 0), 0);
+  const commits = sum('commits'), keysUsed = sum('keysUsed'), knocked = sum('knocked'), coins = sum('commitCoins');
+  const cards = [];
+
+  const bag = document.createElement('div');
+  bag.className = 'reveal-card bag';
+  if (commits) {
+    bag.innerHTML = `<span class="label">贓物袋</span>
+      <b class="big"><svg viewBox="0 0 32 32"><circle cx="9" cy="16" r="5"/><path d="M14 16h14M23 16v4M27 16v3"/></svg>+${commits} 把鑰匙</b>
+      <p>你專心時推了 ${commits} 個 commit，它們在背景安靜地換成了鑰匙。</p>
+      <ul>
+        ${keysUsed ? `<li>自動替你引開警衛 ${keysUsed} 次</li>` : '<li>這次沒用上，警衛一直沒逼近</li>'}
+        ${knocked ? `<li>順手打暈 ${knocked} 位警衛</li>` : ''}
+        <li class="gold">金幣 +${coins}</li>
+      </ul>`;
+  } else {
+    bag.innerHTML = `<span class="label">贓物袋</span><b>空空的</b>
+      <p>${prefs.repo ? '這次沒有偵測到新的 commit。下次專注時推一個，鑰匙會自己出現在袋子裡。' : '在行動簡報填上 GitHub repo，專注時推的 commit 會在背景換成鑰匙，休息時在這裡揭曉。'}</p>`;
+  }
+  cards.push({ el: bag, sound: commits ? 'commit' : null });
+
+  const withXp = entries.filter(e => e.xp);
+  if (withXp.length) {
+    const first = withXp[0].before, last = withXp[withXp.length - 1].after;
+    const total = withXp.reduce((a, e) => a + e.xp.total, 0);
+    const parts = {};
+    for (const e of withXp) for (const p of e.xp.parts) parts[p.label] = (parts[p.label] || 0) + p.xp;
+    const up = last.level > first.level;
+    const xp = document.createElement('div');
+    xp.className = `reveal-card xp${up ? ' up' : ''}`;
+    xp.innerHTML = `<span class="label">犯罪生涯</span>
+      <b class="big">經驗 +${total}</b>
+      <p class="parts mono">${Object.entries(parts).map(([k, v]) => `${k} +${v}`).join('　')}</p>
+      <div class="lv-row"><span class="mono">Lv.<em>${first.level}</em></span><span class="xp-bar"><i style="width:${(first.into / first.need * 100).toFixed(1)}%"></i></span></div>
+      <p class="lv-up">${up ? `升級！Lv.${last.level}「${last.rank}」` : `再 ${last.need - last.into} XP 升到 Lv.${last.level + 1}`}</p>`;
+    cards.push({ el: xp, sound: up ? 'achievement' : null, after: () => {
+      const bar = xp.querySelector('.xp-bar i');
+      if (up) {
+        bar.style.width = '100%';
+        rest?.timers.push(setTimeout(() => {
+          bar.style.transition = 'none'; bar.style.width = '0%';
+          xp.querySelector('.lv-row em').textContent = last.level;
+          requestAnimationFrame(() => { bar.style.transition = ''; bar.style.width = `${(last.into / last.need * 100).toFixed(1)}%`; });
+        }, 1300));
+      } else {
+        bar.style.width = `${(last.into / last.need * 100).toFixed(1)}%`;
+      }
+    } });
+  }
+
+  const achv = entries.flatMap(e => e.achievements || []);
+  if (achv.length) {
+    const el = document.createElement('div');
+    el.className = 'reveal-card achv-card';
+    el.innerHTML = `<span class="label">藏起來的成就</span>${achv.map(a => `<p><i class="badge-mark">${a.name[0]}</i><b>${a.name}</b><small>${a.desc}</small></p>`).join('')}`;
+    cards.push({ el, sound: 'achievement' });
+  }
+
+  cards.forEach((c, i) => {
+    box.append(c.el);
+    rest.timers.push(setTimeout(() => {
+      c.el.classList.add('show');
+      if (c.sound) sfx[c.sound]();
+      if (c.after) setTimeout(c.after, 400);
+    }, 2200 + i * 1800));
+  });
+}
+
 // ── 按鈕與鍵盤 ──
 const actions = {
   briefing: () => { music.start(); $('#qr-panel').classList.remove('open'); syncBriefing(); show('briefing'); },
@@ -1055,7 +1287,10 @@ const actions = {
   abort: () => engine?.abort(),
   lockpick: () => engine?.useLockpick(),
   'fake-commit': () => engine?.addCommits(1),
-  again: () => { typing++; speechSynthesis?.cancel?.(); $('#poster-view').hidden = true; syncBriefing(); show('briefing'); },
+  again: () => { stopRest(); music.start(); typing++; speechSynthesis?.cancel?.(); $('#poster-view').hidden = true; syncBriefing(); show('briefing'); },
+  rest: () => startRest(),
+  career: () => actions.briefing(),
+  'rest-skip': () => finishRest(true),
   narrate,
   poster: openPoster,
   'poster-share': sharePoster,
@@ -1132,6 +1367,11 @@ function loop(now) {
   adaptQuality(now - lastFrame);
   const dt = Math.max(0, Math.min(0.05, (now - lastFrame) / 1000));
   lastFrame = now;
+  // 休息時只畫安全屋，潛行場景先停著省電
+  if (screen === 'rest' && rest) {
+    restFrame(dt);
+    return requestAnimationFrame(loop);
+  }
   const s = engine?.state;
   const view = screen === 'game' || screen === 'result'
     ? { mode: screen === 'result' || s?.finished ? 'result' : 'game', progress: engine.progress, suspicion: s.suspicion, phase: s.phase, success: s.success, guards: s.guards, flow: s.flow }

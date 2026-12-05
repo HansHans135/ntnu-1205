@@ -353,3 +353,173 @@ export const sfx = {
     n.connect(f).connect(g).connect(sfxBus); send(g, 0.5); n.start(t); n.stop(t + 3.1);
   },
 };
+
+// ── 休息時間的輕音樂 ──
+// 跟潛行配樂完全分開：慢速 lo-fi，全部即時生成。和弦用馬可夫鏈在 F 大調裡隨機走，
+// 旋律在五聲音階上隨機漫步，再加一層雨聲／黑膠底噪。每次休息聽到的都不一樣。
+const REST_CHORDS = {
+  // 名字: { root, tones（電鋼琴的配置）, next: 可能的下一個和弦 }
+  Fmaj9: { root: 41, tones: [57, 60, 64, 67], next: ['Dm9', 'Bbmaj7', 'Am7', 'Gm9'] },
+  Dm9: { root: 38, tones: [57, 60, 64, 65], next: ['Gm9', 'Bbmaj7', 'C69'] },
+  Gm9: { root: 43, tones: [58, 62, 65, 69], next: ['C69', 'Fmaj9', 'Am7'] },
+  C69: { root: 36, tones: [55, 60, 62, 64], next: ['Fmaj9', 'Am7', 'Dm9'] },
+  Am7: { root: 45, tones: [55, 60, 64, 67], next: ['Dm9', 'Bbmaj7', 'Gm9'] },
+  Bbmaj7: { root: 46, tones: [57, 62, 65, 69], next: ['C69', 'Am7', 'Fmaj9', 'Gm9'] },
+};
+const REST_SCALE = [65, 67, 69, 72, 74, 77, 79, 81, 84]; // F 大調五聲音階
+
+let rest = null; // { bus, timer, nextTime, step, chord, noiseSrc, melodyIdx }
+
+function restVoice(t, n, vel, len, bus) {
+  // 電鋼琴：正弦波＋一點兩倍頻泛音，柔和起音、慢慢衰減，加輕微顫音
+  const o = ctx.createOscillator(), o2 = ctx.createOscillator();
+  o.type = 'sine'; o2.type = 'sine';
+  o.frequency.value = NOTE(n); o2.frequency.value = NOTE(n) * 2.002;
+  const trem = ctx.createOscillator(), tg = ctx.createGain();
+  trem.frequency.value = 4.2; tg.gain.value = 1.6;
+  trem.connect(tg).connect(o.detune);
+  const g = ctx.createGain(), g2 = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vel, t + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  g2.gain.setValueAtTime(0.0001, t);
+  g2.gain.exponentialRampToValueAtTime(vel * 0.18, t + 0.01);
+  g2.gain.exponentialRampToValueAtTime(0.0001, t + len * 0.4);
+  o.connect(g).connect(bus); o2.connect(g2).connect(bus);
+  send(g, 0.6);
+  for (const x of [o, o2, trem]) { x.start(t); x.stop(t + len + 0.1); }
+}
+
+function restBell(t, n, vel, bus) {
+  const o = ctx.createOscillator(), o2 = ctx.createOscillator();
+  o.type = 'sine'; o2.type = 'sine';
+  o.frequency.value = NOTE(n); o2.frequency.value = NOTE(n) * 3.01;
+  const g = ctx.createGain(), g2 = ctx.createGain();
+  env(g, t, 0.008, vel, 2.4);
+  env(g2, t, 0.004, vel * 0.12, 0.6);
+  const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+  if (pan.pan) pan.pan.value = (Math.random() - 0.5) * 0.9;
+  o.connect(g).connect(pan); o2.connect(g2).connect(pan);
+  pan.connect(bus); send(pan, 1.1);
+  o.start(t); o2.start(t); o.stop(t + 2.6); o2.stop(t + 0.7);
+}
+
+function restPad(t, chord, len, bus) {
+  for (const n of [chord.tones[0] - 12, chord.tones[2] - 12, chord.tones[3]]) {
+    for (const det of [-6, 6]) {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = NOTE(n);
+      o.detune.value = det;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.012, t + len * 0.4);
+      g.gain.linearRampToValueAtTime(0.0001, t + len + 0.6);
+      o.connect(g).connect(bus); send(g, 0.9);
+      o.start(t); o.stop(t + len + 0.7);
+    }
+  }
+}
+
+function restKick(t, bus) {
+  const o = ctx.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.16);
+  const g = ctx.createGain(); env(g, t, 0.004, 0.22, 0.3);
+  o.connect(g).connect(bus); o.start(t); o.stop(t + 0.4);
+}
+
+function restBrush(t, vel, bus) {
+  const src = noise();
+  const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 5200; f.Q.value = 0.6;
+  const g = ctx.createGain(); env(g, t, 0.01, vel, 0.12);
+  src.connect(f).connect(g).connect(bus);
+  src.start(t, Math.random()); src.stop(t + 0.2);
+}
+
+function restSchedule() {
+  const r = rest;
+  const spb = 60 / 68 / 2; // 八分音符，68 BPM
+  while (r.nextTime < ctx.currentTime + 0.2) {
+    const s = r.step % 8;          // 一小節 8 個八分音符
+    // lo-fi 搖擺：反拍晚一點點
+    const t = r.nextTime + (s % 2 ? spb * 0.12 : 0);
+    if (s === 0) {
+      // 每小節換和弦（偶爾停留兩小節）
+      if (r.step > 0 && Math.random() < 0.8) {
+        const opts = REST_CHORDS[r.chord].next;
+        r.chord = opts[Math.floor(Math.random() * opts.length)];
+      }
+      const c = REST_CHORDS[r.chord];
+      restPad(t, c, spb * 8, r.bus);
+      // 電鋼琴輕輕刷和弦，從低到高錯開一點
+      c.tones.forEach((n, i) => restVoice(t + i * 0.035, n, 0.05, spb * 6, r.bus));
+      restVoice(t, c.root, 0.09, spb * 7, r.bus); // 低音
+    }
+    const c = REST_CHORDS[r.chord];
+    if (s === 5 && Math.random() < 0.5) c.tones.slice(1).forEach((n, i) => restVoice(t + i * 0.03, n, 0.03, spb * 2.5, r.bus));
+    if (s === 4) restVoice(t, c.root + 7, 0.05, spb * 3, r.bus);
+    // 旋律：五聲音階上隨機漫步，一半的時間休息，聽起來不會太滿
+    if (Math.random() < (s % 2 ? 0.22 : 0.42)) {
+      r.melodyIdx = Math.max(0, Math.min(REST_SCALE.length - 1, r.melodyIdx + [-2, -1, -1, 0, 1, 1, 2][Math.floor(Math.random() * 7)]));
+      restBell(t, REST_SCALE[r.melodyIdx], 0.04 + Math.random() * 0.025, r.bus);
+    }
+    // 很輕的鼓：1、3 拍大鼓，反拍刷子
+    if (s === 0 || (s === 5 && Math.random() < 0.6)) restKick(t, r.bus);
+    if (s % 2 === 1) restBrush(t, 0.012 + Math.random() * 0.01, r.bus);
+    // 黑膠的劈啪聲
+    if (Math.random() < 0.3) restBrush(t + Math.random() * spb, 0.006, r.bus);
+    r.nextTime += spb;
+    r.step++;
+  }
+}
+
+export const restMusic = {
+  start() {
+    const c = getAudioContext();
+    if (c.state === 'suspended') c.resume();
+    if (rest) return;
+    const t = c.currentTime;
+    // 整體再過一道低通，聲音比較暖、比較遠
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = 0.4;
+    const bus = c.createGain();
+    bus.gain.setValueAtTime(0.0001, t);
+    bus.gain.linearRampToValueAtTime(1, t + 3);
+    bus.connect(lp).connect(master);
+    // 雨聲：粉紅一點的雜訊，慢慢起伏
+    const rain = noise();
+    const rf = c.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 1400;
+    const rg = c.createGain(); rg.gain.value = 0.018;
+    const lfo = c.createOscillator(), lg = c.createGain();
+    lfo.frequency.value = 0.07; lg.gain.value = 0.008;
+    lfo.connect(lg).connect(rg.gain);
+    rain.connect(rf).connect(rg).connect(bus);
+    rain.start(t); lfo.start(t);
+    const first = Object.keys(REST_CHORDS);
+    rest = { bus, lp, rain, lfo, nextTime: t + 0.2, step: 0, chord: first[Math.floor(Math.random() * 2) ? 0 : 1], melodyIdx: 4 };
+    rest.timer = setInterval(restSchedule, 40);
+  },
+  stop() {
+    if (!rest) return;
+    const r = rest;
+    rest = null;
+    clearInterval(r.timer);
+    const t = ctx.currentTime;
+    r.bus.gain.cancelScheduledValues(t);
+    r.bus.gain.setValueAtTime(r.bus.gain.value, t);
+    r.bus.gain.linearRampToValueAtTime(0.0001, t + 1.5);
+    r.rain.stop(t + 1.6); r.lfo.stop(t + 1.6);
+    setTimeout(() => r.lp.disconnect(), 2000);
+  },
+  get playing() { return !!rest; },
+};
+
+// 休息結束的提示：兩聲柔和的鐘
+sfx.chime = function chime() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  [[72, 0], [79, 0.35], [84, 0.7]].forEach(([n, d]) => {
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = NOTE(n);
+    const g = ctx.createGain(); env(g, t + d, 0.01, 0.14, 2.2);
+    o.connect(g).connect(sfxBus); send(g, 1); o.start(t + d); o.stop(t + d + 2.4);
+  });
+};
