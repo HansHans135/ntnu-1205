@@ -266,10 +266,13 @@ function logicTick() {
   checkWanted();
 }
 
-// 一截到專注截圖就馬上做通緝令（海報上的數字用當下的），結算時就不用乾等圖片模型
+// 剩 30 秒時才送去做通緝令：海報的代號、風格、危險等級都看玩法數字，太早送每張都長一樣
+// 目標不到一分鐘就在 80% 時做
 function checkWanted() {
-  if (!snaps?.focus || poster || engine.state.finished) return;
-  makePoster('wanted');
+  const s = engine.state;
+  if (!snaps?.focus || poster || s.finished) return;
+  const due = s.goalSec > 60 ? s.goalSec - s.focusSec <= 30 : s.focusSec >= s.goalSec * 0.8;
+  if (due) makePoster('wanted');
 }
 
 function makePoster(kind) {
@@ -492,7 +495,7 @@ async function endHeist(success) {
   stopCommits = null;
   stopSensors();
   const s = engine.state;
-  // 失敗就在開局做好的通緝令蓋「落網」章；還沒做（例如剛好在這一刻才截到圖）就現在補做
+  // 失敗就在剩 30 秒時做好的通緝令蓋「落網」章；還沒做（提早撤退或沒截到圖）就現在補做
   if (snaps?.focus && screen === 'game') {
     if (!poster) makePoster(success ? 'wanted' : 'arrest');
     else if (!success) arrestPoster();
