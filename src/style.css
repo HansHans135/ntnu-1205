@@ -641,3 +641,10 @@ kbd { font-family: var(--mono); font-size: 10px; padding: 2px 5px; border: 1px s
 @media (max-height: 520px) and (orientation: landscape) {
   .career-chip { display: none; }
 }
+
+/* ── 手機遙控感測：電腦的配對 QR 與手機端畫面 ── */
+.prep-visual.qr { width: 196px; height: 196px; }
+.prep-visual.qr canvas { width: 196px; height: 196px; border: 6px solid var(--paper); image-rendering: pixelated; }
+#screen-remote { background: rgba(5, 7, 13, 0.6); display: grid; place-items: center; }
+#screen-remote .phone-flip.down { animation: none; transform: perspective(300px) rotateX(180deg); opacity: 0.4; }
+#remote-start[hidden] { display: none; }

@@ -7,6 +7,7 @@ import { loadCareer, saveCareer, applySession, levelInfo, currentStage, stageChe
 import { createCameraSensor } from './sensors/camera.js';
 import { createMicSensor } from './sensors/mic.js';
 import { createPhoneSensor } from './sensors/phone.js';
+import { createRemoteHost, startRemoteController } from './sensors/remote.js';
 import { loadStats, recordSession, currentStreak, dayKey } from './services/storage.js';
 import { SKINS, ITEMS, loadShop, saveShop, balance, buy, equip, takeLoadout, skinLook } from './services/shop.js';
 import { MAPS, mapTheme } from './game/maps.js';
@@ -63,7 +64,7 @@ renderer.setSkin(skinLook(loadShop().equipped));
 renderer.setMap(mapTheme(loadShop().map));
 
 function loadPrefs() {
-  const def = { mode: isTouch ? 'phone' : 'camera', minutes: 25, repo: '', mic: true, wanted: true, muted: false };
+  const def = { mode: isTouch ? 'phone' : 'camera', minutes: 25, repo: '', mic: true, remote: false, wanted: true, muted: false };
   try { return { ...def, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return def; }
 }
 function savePrefs() {
@@ -121,6 +122,8 @@ function syncBriefing() {
   $('#repo').value = prefs.repo;
   $('#use-mic').checked = prefs.mic;
   $('#mic-toggle').hidden = prefs.mode !== 'camera';
+  $('#use-remote').checked = prefs.remote;
+  $('#remote-toggle').hidden = prefs.mode !== 'camera';
   $('#use-wanted').checked = prefs.wanted;
   $('#wanted-toggle').hidden = prefs.mode !== 'camera';
   renderMission();
@@ -135,6 +138,7 @@ $$('.durations button').forEach(b => b.addEventListener('click', () => {
 }));
 $('#repo').addEventListener('change', e => { prefs.repo = e.target.value.trim(); savePrefs(); });
 $('#use-mic').addEventListener('change', e => { prefs.mic = e.target.checked; savePrefs(); });
+$('#use-remote').addEventListener('change', e => { prefs.remote = e.target.checked; savePrefs(); });
 $('#use-wanted').addEventListener('change', e => { prefs.wanted = e.target.checked; savePrefs(); });
 
 // ── 準備畫面 ──
@@ -142,8 +146,10 @@ function prep({ title, text = '', visual = 'spinner', actions = [] }) {
   show('prep');
   $('#prep-title').textContent = title;
   $('#prep-text').innerHTML = text;
+  $('#prep-visual').classList.toggle('qr', visual === 'qr');
   $('#prep-visual').innerHTML = visual === 'spinner' ? '<div class="spinner"></div>'
     : visual === 'phone' ? '<div class="phone-flip"></div>'
+    : visual === 'qr' ? '<canvas></canvas>'
     : visual.startsWith('count:') ? `<div class="count">${visual.slice(6)}</div>` : '';
   const box = $('#prep-actions');
   box.innerHTML = '';
@@ -174,6 +180,7 @@ async function startHeist() {
       await cam.start(msg => { if (msg && token === prepToken) $('#prep-text').textContent = msg; });
       sensors.camera = cam;
       if (prefs.mic) await startMic(token);
+      if (prefs.remote && !(await pairPhone(token))) return;
     } else if (mode === 'phone') {
       const ph = createPhoneSensor();
       const granted = await ph.requestPermission();
@@ -248,6 +255,93 @@ async function waitFaceDown(ph, granted, token) {
         prep({ title: '把手機蓋下', text: '這台裝置沒有回報方向感測資料。', visual: 'phone', actions: [skip, back] });
       }
     }, 100);
+  });
+}
+
+// 手機當感測器：電腦顯示 QR Code，手機掃碼連線後蓋下就開始。配對失敗或不想用都可以直接開始
+async function pairPhone(token) {
+  const host = createRemoteHost();
+  prep({ title: '配對手機', text: '連線配對伺服器中…' });
+  try {
+    await host.open();
+  } catch (e) {
+    if (token !== prepToken) return false;
+    return new Promise(resolve => prep({
+      title: '手機配對失敗',
+      text: `${e?.message || e}<br>可以只用鏡頭繼續。`,
+      visual: '',
+      actions: [
+        { label: '只用鏡頭開始', primary: true, onClick: () => resolve(true) },
+        { label: '返回簡報', onClick: () => { resolve(false); stopSensors(); show('briefing'); } },
+      ],
+    }));
+  }
+  if (token !== prepToken) { host.stop(); return false; }
+  sensors.remote = host;
+  return new Promise(resolve => {
+    let downFor = 0, done = false;
+    const finish = ok => { if (done) return; done = true; clearInterval(iv); resolve(ok); };
+    const skip = { label: '不用手機，直接開始', onClick: () => { host.stop(); delete sensors.remote; finish(true); } };
+    const back = { label: '返回簡報', onClick: () => { finish(false); stopSensors(); show('briefing'); } };
+    const url = host.url();
+    prep({
+      title: '用手機掃描',
+      text: `配對代碼 <b class="mono">${host.code}</b><br><span id="pair-status">等待手機連線…</span>`,
+      visual: 'qr',
+      actions: [skip, back],
+    });
+    QRCode.toCanvas($('#prep-visual canvas'), url, { width: 196, margin: 1, color: { dark: '#05070d', light: '#ebe5d6' } });
+    const iv = setInterval(() => {
+      if (token !== prepToken) return finish(false);
+      const st = $('#pair-status');
+      if (!host.connected) { downFor = 0; return; }
+      // 手機沒有方向感測器時，連上就開始（只偵測切換 App）
+      if (!host.hasOrientation) downFor += 0.1;
+      else downFor = host.faceDown ? downFor + 0.1 : 0;
+      if (st) st.innerHTML = host.hasOrientation
+        ? '<span class="ok">手機已連線</span>，把手機螢幕朝下放在桌上'
+        : '<span class="ok">手機已連線</span>（這支手機沒有方向感測，只偵測切換 App）';
+      if (downFor >= 1.2) finish(true);
+    }, 100);
+  });
+}
+
+// 手機端：網址帶 ?pair=代碼 時，這支手機只當感測器，畫面與鏡頭都在電腦上
+function runRemoteController(code) {
+  show('remote');
+  $('#remote-code').textContent = `PAIR · ${code}`;
+  const title = $('#remote-title'), text = $('#remote-text'), btn = $('#remote-start');
+  const flip = $('#screen-remote .phone-flip');
+  const STATUS = {
+    signaling: ['連線中', '正在找配對伺服器…'],
+    connecting: ['連線中', '正在連到電腦…'],
+    'no-host': ['找不到電腦', '請確認電腦上停在「用手機掃描」的畫面，會自動重試。'],
+    lost: ['連線中斷', '重新連線中…'],
+    connected: ['已連線', '把手機螢幕朝下放在桌上，行動就會開始。<br>拿起來或切到別的 App，警衛就會發現你。'],
+  };
+  const ctl = startRemoteController(code, {
+    onStatus: st => {
+      const [t, x] = STATUS[st] || ['', ''];
+      title.textContent = t;
+      text.innerHTML = x;
+    },
+    onEnd: () => {
+      title.textContent = '行動結束';
+      text.innerHTML = '可以拿起手機了，結果在電腦上。';
+      flip.classList.remove('down');
+    },
+  });
+  btn.addEventListener('click', async () => {
+    btn.hidden = true;
+    try {
+      await ctl.start();
+    } catch (e) {
+      btn.hidden = false;
+      title.textContent = '連線失敗';
+      text.innerHTML = friendlyError(e);
+      return;
+    }
+    setInterval(() => flip.classList.toggle('down', ctl.sensor.faceDown), 200);
   });
 }
 
@@ -535,6 +629,7 @@ function updateHud() {
   }
   if (sensors.camera) drawFeed();
   if (sensors.phone && !sensors.phone.hasOrientation) $('#feed-text').textContent = '只偵測切換 App';
+  if (sensors.remote) put('#feed-text', 'text', `${snaps ? 'LOCAL · 通緝令截圖' : 'LOCAL · 不上傳'} · ${sensors.remote.connected ? '手機連線中' : '手機斷線'}`);
 }
 
 // 監視器畫面：影像直接用 <video> 顯示（鏡像、灰階交給 CSS 由 GPU 處理），
@@ -1405,5 +1500,7 @@ document.body.classList.toggle('muted', prefs.muted);
 music.setMuted(prefs.muted);
 refreshTitleStats();
 syncBriefing();
-show('title');
 window.__ft = { renderer };
+const pairCode = params.get('pair');
+if (pairCode && /^[A-Z0-9]{4}$/i.test(pairCode)) runRemoteController(pairCode);
+else show('title');

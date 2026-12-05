@@ -113,6 +113,12 @@
           <span>麥克風噪音偵測</span>
         </label>
 
+        <label class="toggle" id="remote-toggle">
+          <input type="checkbox" id="use-remote" />
+          <span class="switch"></span>
+          <span>手機當感測器<small class="dim">　掃碼配對，手機蓋下放桌上，拿起來就被抓</small></span>
+        </label>
+
         <label class="toggle" id="wanted-toggle">
           <input type="checkbox" id="use-wanted" checked />
           <span class="switch"></span>
@@ -190,6 +196,19 @@
         <h2 id="prep-title">準備中</h2>
         <p id="prep-text"></p>
         <div class="prep-actions" id="prep-actions"></div>
+      </div>
+    </section>
+
+    <!-- 手機遙控感測（網址帶 ?pair=代碼 時才會用到） -->
+    <section class="screen" id="screen-remote">
+      <div class="prep">
+        <div class="prep-visual"><div class="phone-flip"></div></div>
+        <span class="mono dim" id="remote-code"></span>
+        <h2 id="remote-title">手機感測器</h2>
+        <p id="remote-text">這支手機會當電腦的感測器。<br>按下連線後，把手機螢幕朝下放在桌上。</p>
+        <div class="prep-actions">
+          <button class="btn primary wide" id="remote-start">連線</button>
+        </div>
       </div>
     </section>
 
