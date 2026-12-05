@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEngine, computeCoins, AWAY_GRACE, GUARD_ALERT, GUARD_GAP, MAX_GUARDS } from '../src/game/engine.js';
+import { createEngine, computeCoins, flowThreshold, AWAY_GRACE, GUARD_ALERT, GUARD_GAP, MAX_GUARDS, FLOW_SEC } from '../src/game/engine.js';
 
 const run = (eng, sec, signals = {}, step = 0.1) => {
   for (let t = 0; t < sec - 1e-9; t += step) eng.tick(step, signals);
@@ -150,7 +150,36 @@ test('累積專注達標就成功並結算金幣', () => {
   run(e, 130, {}, 0.5);
   assert.equal(e.state.finished, true);
   assert.equal(e.state.success, true);
-  assert.equal(e.state.coins, 30 + 30);
+  // 2 分鐘目標：連續專心 30 秒進入心流，之後 90 秒多 20% → floor((120 + 18) / 6) = 23，成功 ×1.5 = 34，加 2 個 commit
+  assert.ok(Math.abs(e.state.flowSec - 90) < 1e-6);
+  assert.equal(e.state.coins, 34 + 30);
+});
+
+test('心流：連續專心滿門檻進入，分心就中斷，心流中的專注金幣多 20%', () => {
+  assert.equal(flowThreshold(25 * 60), FLOW_SEC);
+  assert.equal(flowThreshold(60), 20);
+  assert.equal(flowThreshold(10 * 60), 150);
+  const e = createEngine({ goalSec: 25 * 60 });
+  const events = [];
+  e.on((t, d) => (t === 'flow' || t === 'flow-end') && events.push(t));
+  run(e, FLOW_SEC - 1, {}, 0.5);
+  assert.equal(e.state.flow, false);
+  run(e, 1.5, {}, 0.5);
+  assert.equal(e.state.flow, true);
+  run(e, 60, {}, 0.5);
+  assert.ok(Math.abs(e.state.flowSec - 60.5) < 1e-6);
+  run(e, 0.5, { phone: true });
+  assert.equal(e.state.flow, false);
+  assert.deepEqual(events, ['flow', 'flow-end']);
+  // 再專心一次門檻才會回來
+  run(e, 10, {}, 0.5);
+  assert.equal(e.state.flow, false);
+  assert.equal(e.state.flowCount, 1);
+});
+
+test('心流金幣：心流的專注時間額外算 20%', () => {
+  assert.equal(computeCoins({ focusSec: 600, success: false, commits: 0, caught: 0, flowSec: 300 }), 110);
+  assert.equal(computeCoins({ focusSec: 600, success: false, commits: 0, caught: 0 }), 100);
 });
 
 test('金幣公式', () => {

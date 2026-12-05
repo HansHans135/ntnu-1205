@@ -21,7 +21,13 @@ export const MAX_GUARDS = 5;     // 含原本巡邏的那一位
 export const GUARD_ALERT = 10;   // 多一位警衛時懷疑度立刻 +10
 export const GUARD_RATE = 0.25;  // 每多一位警衛，分心時懷疑度上升速度 +25%
 export const GUARD_GAP = 3;      // 至少專心 3 秒後再分心才算新的一次，避免噪音、偵測閃爍一直加人
-export const KO_CHANCE = 0.5;    // 每個 commit 有 50% 機率打暈一位多出來的警衛（原本那位不會被打暈）
+export const KO_CHANCE = 0.5;
+
+// 心流：連續專心夠久，小偷全身發光，這段時間的專注金幣 +20%；一分心就斷掉
+export const FLOW_SEC = 300;     // 連續專心 5 分鐘進入心流
+export const FLOW_BONUS = 0.2;   // 心流期間每分鐘專注多拿 20% 金幣
+// 目標很短（例如 1 分鐘的 Demo）時，改成目標的 1/4，至少 20 秒，才看得到心流
+export const flowThreshold = goalSec => Math.max(20, Math.min(FLOW_SEC, goalSec / 4));    // 每個 commit 有 50% 機率打暈一位多出來的警衛（原本那位不會被打暈）
 
 export const SIGNAL_LABELS = {
   phone: '手機',
@@ -58,6 +64,10 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     distractSec: { phone: 0, appSwitch: 0, away: 0, noise: 0 },
     maxSuspicion: 0,
     longestStreak: 0,
+    flow: false,                     // 現在是不是心流狀態
+    flowAt: flowThreshold(goalSec),  // 連續專心幾秒進入心流
+    flowSec: 0,                      // 這場在心流中專注了幾秒
+    flowCount: 0,                    // 這場進入心流幾次
     streak: 0,
     finished: false,
     success: false,
@@ -107,7 +117,17 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
       s.streak += dt;
       s.longestStreak = Math.max(s.longestStreak, s.streak);
       s.suspicion = Math.max(0, s.suspicion + RATES.focus * dt);
+      if (s.flow) s.flowSec += dt;
+      else if (s.streak >= s.flowAt) {
+        s.flow = true;
+        s.flowCount += 1;
+        emit('flow', { at: s.flowAt });
+      }
     } else {
+      if (s.flow) {
+        s.flow = false;
+        emit('flow-end', { flowSec: s.flowSec });
+      }
       s.streak = 0;
       let rate = 0;
       for (const k of active) rate += RATES[k];
@@ -218,9 +238,9 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
   };
 }
 
-// 金幣：每專注 1 分鐘 10 枚，成功 ×1.5，每 commit +15，每被抓一次 −5，最少 0。金庫密碼鎖的獎勵另外加（addVaultBonus）。
-export function computeCoins({ focusSec, success, commits, caught }) {
-  let coins = Math.floor(focusSec / 60 * 10);
+// 金幣：每專注 1 分鐘 10 枚（心流中的那幾分鐘多 20%），成功 ×1.5，每 commit +15，每被抓一次 −5，最少 0。金庫密碼鎖的獎勵另外加（addVaultBonus）。
+export function computeCoins({ focusSec, success, commits, caught, flowSec = 0 }) {
+  let coins = Math.floor((focusSec + flowSec * FLOW_BONUS) / 60 * 10);
   if (success) coins = Math.floor(coins * 1.5);
   coins += commits * 15 - caught * 5;
   return Math.max(0, coins);

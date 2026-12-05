@@ -19,6 +19,7 @@ const TENSE = [
 
 let ctx = null, master = null, musicBus = null, sfxBus = null, reverb = null;
 let tension = 0, targetTension = 0;
+let flow = 0, targetFlow = 0; // 心流：多一層明亮的高音琶音
 let step = 0, nextTime = 0, timer = null, playing = false, muted = false;
 let padVoices = [];
 let lastBar = -1;
@@ -158,6 +159,7 @@ function schedule() {
   const spb = 60 / (74 + tension * 60) / 4; // 一個十六分音符
   while (nextTime < ctx.currentTime + 0.15) {
     tension += (targetTension - tension) * 0.06;
+    flow += (targetFlow - flow) * 0.08;
     const t = nextTime;
     const s = step % 16;
     const bar = Math.floor(step / 16) % 4;
@@ -179,6 +181,11 @@ function schedule() {
       if (s % 4 === 2 || (s === 15 && Math.random() < 0.5)) pluck(t, chord.tones[(step * 3 + s) % chord.tones.length] + 12, 0.08 + Math.random() * 0.06);
     } else if (s % 2 === 0) {
       pluck(t, chord.tones[(s / 2) % 2] + 12, 0.1);
+    }
+    // 心流：反拍的高八度琶音和輕鈸，節奏變得更明快
+    if (flow > 0.5 && !tense && s % 2 === 1) {
+      pluck(t, chord.tones[(step * 5 + s) % chord.tones.length] + 24, 0.05 * flow);
+      if (s % 4 === 3) hat(t, 0.014 * flow);
     }
     // 鈸
     if (tension > 0.15 ? s % 2 === 0 : s % 4 === 2) hat(t, 0.025 + tension * 0.04, s === 14);
@@ -210,6 +217,7 @@ export const music = {
     padVoices = [];
   },
   setTension(v) { targetTension = Math.max(0, Math.min(1, v)); },
+  setFlow(on) { targetFlow = on ? 1 : 0; },
   setMuted(m) {
     muted = m;
     if (master) master.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.05);

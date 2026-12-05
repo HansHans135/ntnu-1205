@@ -223,6 +223,11 @@ body.muted .snd-off { display: inline; }
 .status.warn { color: var(--amber-2); }
 .status.hot { color: var(--red); animation: blink 0.5s steps(2) infinite; }
 .guards { font-size: 12px; letter-spacing: 0.2em; color: var(--dim); }
+/* 心流：連續專心的計時，進入心流後變成金色徽章 */
+.flow-badge { font-size: 12px; letter-spacing: 0.15em; color: var(--dim); min-height: 1em; }
+.flow-badge:empty { display: none; }
+.flow-badge.on { color: var(--amber-2); text-shadow: 0 0 10px rgba(241, 196, 107, 0.6); animation: flow-pulse 1.6s ease-in-out infinite; }
+@keyframes flow-pulse { 50% { opacity: 0.65; } }
 @keyframes blink { 50% { opacity: 0.35; } }
 .hud-alert.warn .alert-head b { color: var(--amber-2); }
 .hud-alert.hot .alert-head b { color: var(--red); }

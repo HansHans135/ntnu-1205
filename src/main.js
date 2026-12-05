@@ -412,6 +412,15 @@ function onEngineEvent(type, data) {
     case 'guard':
       if (data.added) subtitle('又一位警衛', `分心被注意到了，懷疑度上升。現在有 ${data.guards} 位警衛。`, 'warn');
       break;
+    case 'flow':
+      sfx.achievement();
+      music.setFlow(true);
+      subtitle('進入心流', `連續專心 ${fmt(data.at)}，小偷全身發光。接下來的專注，金幣多 20%。`);
+      break;
+    case 'flow-end':
+      music.setFlow(false);
+      subtitle('心流中斷', '分心了。再連續專心一段時間，就能回到心流。', 'warn');
+      break;
     case 'commit':
       sfx.commit();
       if (data.knocked) {
@@ -471,8 +480,11 @@ function updateHud() {
   put('#hud-status', 'text', s.phase === 'alarm' ? '警報' : s.phase === 'hide' ? '躲藏中' : s.distracted ? '停止前進' : '潛行中');
   put('#hud-picks', 'text', String(s.lockpicks));
   put('#hud-guards', 'text', `警衛 ×${s.guards}`);
+  // 心流：還沒進入時顯示連續專心的計時，進入後變成金色徽章
+  put('#hud-flow', 'text', s.flow ? '心流中 · 金幣 +20%' : s.streak >= 5 ? `連續專心 ${fmt(s.streak)} / ${fmt(s.flowAt)}` : '');
+  put('#hud-flow', 'class', s.flow ? 'flow-badge mono on' : 'flow-badge mono');
   put('[data-action=lockpick]', 'disabled', s.lockpicks <= 0 || s.phase === 'alarm');
-  put('#hud-coins', 'text', String(computeCoins({ focusSec: s.focusSec, success: false, commits: s.commits, caught: s.caught })));
+  put('#hud-coins', 'text', String(computeCoins({ focusSec: s.focusSec, success: false, commits: s.commits, caught: s.caught, flowSec: s.flowSec })));
 
   // 目前生效中的分心
   const chips = s.active.map(k => `<span>${SIGNAL_LABELS[k]}</span>`);
@@ -554,6 +566,7 @@ async function endHeist(success) {
   result = { payload: reportPayload(s), streakUp, stats, achievements, lock };
   if (screen !== 'game') return;
   music.setTension(0);
+  music.setFlow(false);
   if (success) {
     renderer.vaultOpened();
     sfx.vault();
@@ -892,6 +905,7 @@ function showResult(success) {
   $('#res-coins').textContent = `+${s.coins}`;
   $('#res-streak').textContent = [
     result.lock ? `金庫密碼鎖 +${result.lock.bonus} 金幣${result.lock.perfect ? '（完美）' : ''}` : '',
+    s.flowSec >= 1 ? `心流 ${fmt(s.flowSec)}（金幣 +20%）` : '',
     result.streakUp ? `連續專注 ${result.stats.streak} 天` : '',
   ].filter(Boolean).join('　·　');
   $('#res-achv').innerHTML = '';
@@ -954,6 +968,7 @@ function goHome() {
   $('#poster-view').hidden = true;
   speechSynthesis?.cancel?.();
   music.setTension(0.05);
+  music.setFlow(false);
   renderer.reset();
   refreshTitleStats();
   show('title');
@@ -1062,7 +1077,7 @@ function loop(now) {
   lastFrame = now;
   const s = engine?.state;
   const view = screen === 'game' || screen === 'result'
-    ? { mode: screen === 'result' || s?.finished ? 'result' : 'game', progress: engine.progress, suspicion: s.suspicion, phase: s.phase, success: s.success, guards: s.guards }
+    ? { mode: screen === 'result' || s?.finished ? 'result' : 'game', progress: engine.progress, suspicion: s.suspicion, phase: s.phase, success: s.success, guards: s.guards, flow: s.flow }
     : screen === 'prep' ? { mode: 'game', progress: 0, suspicion: 0, phase: 'sneak' }
     : { mode: 'title', progress: 0, suspicion: 0, phase: 'sneak' };
   if (s?.finished && s.success) view.progress = 1;

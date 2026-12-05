@@ -122,6 +122,8 @@ export function createRenderer(canvas) {
     wasAlarm: false,
     recentLines: [],
     guardInfo: pickGuard(), // 主警衛的名字與個性（每場隨機）
+    flow: 0,         // 心流光暈 0..1
+    flowSpark: 0,
   };
   let onLightning = null;
 
@@ -1407,7 +1409,8 @@ export function createRenderer(canvas) {
   function updateSparks(dt) {
     for (let i = sparks.length - 1; i >= 0; i--) {
       const p = sparks[i];
-      p.vy += 380 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+      if (!p.float) p.vy += 380 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
       if (p.y > FLOOR + 10) { p.y = FLOOR + 10; p.vy *= -0.35; p.vx *= 0.7; }
       if (p.life <= 0) sparks.splice(i, 1);
     }
@@ -1537,6 +1540,16 @@ export function createRenderer(canvas) {
     st.extras = st.extras.filter(e => !e.ko || e.koT < 2.4);
     updateChatter(dt, alert, mode, g);
 
+    // 心流：小偷全身發光、身邊飄出金色光點；分心就淡掉
+    st.flow = lerp(st.flow, g.flow && mode === 'game' ? 1 : 0, 1 - Math.exp(-dt * (g.flow ? 2 : 5)));
+    if (st.flow > 0.5) {
+      st.flowSpark -= dt;
+      if (st.flowSpark <= 0) {
+        st.flowSpark = 0.12;
+        sparks.push({ x: st.thiefX - 20 + Math.random() * 40, y: FLOOR - 40 - Math.random() * 70, vx: (Math.random() - 0.5) * 30, vy: -40 - Math.random() * 40, life: 0.9, col: Math.random() < 0.7 ? C.gold : '150,230,255', float: true });
+      }
+    }
+
     // 警報與特效
     if (g.phase === 'alarm') { st.alarm = Math.min(1, st.alarm + dt * 4); st.alarmT += dt; }
     else st.alarm = Math.max(0, st.alarm - dt * 1.5);
@@ -1583,11 +1596,27 @@ export function createRenderer(canvas) {
     const thiefSX = sx(st.thiefX);
     const lit = st.alarm > 0 ? st.alarm : st.guardAim * 0.5 * (1 - st.inCover);
     const behindCover = st.inCover > 0.3;
-    const thief = () => drawFigure(thiefSX, FLOOR, {
-      kind: 'thief', facing: st.thiefFacing, phase: st.walkPhase, breath: st.breath,
-      crouch: st.crouch, walkAmp: st.thiefWalk,
-      rim: lit > 0.4 ? C.rimWarm : st.look.rim || C.rimCold, rimDir: lit > 0.4 ? 1 : -1, look: st.look, t: st.t,
-    });
+    const thief = () => {
+      if (st.flow > 0.02) {
+        // 心流光暈：畫在小偷身後
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const pulse = 0.85 + 0.15 * Math.sin(st.t * 3);
+        const rg = ctx.createRadialGradient(thiefSX, FLOOR - 70, 6, thiefSX, FLOOR - 70, 120);
+        rg.addColorStop(0, `rgba(${C.gold},${0.34 * st.flow * pulse})`);
+        rg.addColorStop(0.5, `rgba(${C.gold},${0.12 * st.flow * pulse})`);
+        rg.addColorStop(1, `rgba(${C.gold},0)`);
+        ctx.fillStyle = rg;
+        ctx.fillRect(thiefSX - 130, FLOOR - 200, 260, 220);
+        ctx.restore();
+      }
+      return drawFigure(thiefSX, FLOOR, {
+        kind: 'thief', facing: st.thiefFacing, phase: st.walkPhase, breath: st.breath,
+        crouch: st.crouch, walkAmp: st.thiefWalk,
+        rim: lit > 0.4 ? C.rimWarm : st.flow > 0.5 ? 'rgba(255,214,120,0.95)' : st.look.rim || C.rimCold,
+        rimDir: lit > 0.4 ? 1 : -1, look: st.look, t: st.t,
+      });
+    };
     // 躲進掩體時小偷畫在展示台／雕像後面
     const mid = () => {
       if (behindCover) thief();
@@ -1755,12 +1784,13 @@ export function createRenderer(canvas) {
       st.talk = null;
       st.nextTalk = 6;
       st.guardInfo = pickGuard();
+      st.flow = 0;
       st.wasAlert = st.wasAlarm = false;
       st.alarm = 0;
       st.hide = 0;
     },
     onLightning(fn) { onLightning = fn; },
     // 給 e2e 檢查角色位置用
-    debug: () => ({ thiefX: st.thiefX, guardX: st.guardX, coverX: st.cover?.x ?? null, inCover: st.inCover, viewW, guards: 1 + st.extras.filter(e => !e.ko).length, guardName: st.guardInfo.name, talk: st.talk && { name: st.talk.name, text: st.talk.text, kind: st.talk.kind } }),
+    debug: () => ({ thiefX: st.thiefX, guardX: st.guardX, coverX: st.cover?.x ?? null, inCover: st.inCover, viewW, guards: 1 + st.extras.filter(e => !e.ko).length, guardName: st.guardInfo.name, talk: st.talk && { name: st.talk.name, text: st.talk.text, kind: st.talk.kind }, flow: st.flow }),
   };
 }
