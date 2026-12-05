@@ -161,6 +161,34 @@ try {
   await m.screenshot({ path: `${OUT}/13-m-result.png` });
   await m.close();
 
+  // ── 手機直式：躲掩體與兩人距離（正常速度）──
+  const hv = await open({ width: 390, height: 844 });
+  await hv.click('[data-action=briefing]');
+  await sleep(700);
+  await hv.click('[data-mode=demo]');
+  await hv.click('[data-min="5"]');
+  await hv.click('[data-action=start]');
+  let minGap = Infinity;
+  for (let i = 0; i < 16; i++) {
+    const d = await hv.evaluate(() => window.__ft.renderer.debug());
+    minGap = Math.min(minGap, d.guardX - d.thiefX);
+    await sleep(250);
+  }
+  check(minGap >= 195, `手機版潛行時兩人保持距離（最近 ${Math.round(minGap)}）`);
+  await hv.click('[data-signal=phone]');
+  await hv.waitForFunction(() => window.__ft.engine.state.suspicion >= 56, null, { timeout: 8000 });
+  await hv.click('[data-signal=phone]');
+  await sleep(1800);
+  const hd = await hv.evaluate(() => ({ ...window.__ft.renderer.debug(), phase: window.__ft.engine.state.phase }));
+  check(hd.phase === 'hide' && hd.coverX !== null && hd.inCover > 0.8, `起疑時小偷躲到掩體後（掩體 x=${hd.coverX}，inCover ${hd.inCover.toFixed(2)}）`);
+  check(hd.guardX - hd.thiefX >= 195, `起疑時警衛沒有貼到小偷身上（距離 ${Math.round(hd.guardX - hd.thiefX)}）`);
+  await hv.screenshot({ path: `${OUT}/16-m-cover.png` });
+  await hv.waitForFunction(() => window.__ft.engine.state.phase === 'sneak', null, { timeout: 8000 });
+  await sleep(1200);
+  const out = await hv.evaluate(() => window.__ft.renderer.debug());
+  check(out.coverX === null && out.inCover < 0.2, '懷疑度降下來後小偷離開掩體繼續前進');
+  await hv.close();
+
   // ── 手機橫式 ──
   const l = await open({ width: 844, height: 390 }, '?speed=12');
   await l.screenshot({ path: `${OUT}/20-l-title.png` });

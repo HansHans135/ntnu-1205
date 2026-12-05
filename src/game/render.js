@@ -48,7 +48,26 @@ const EXHIBITS = [
   { x: 3260, kind: 'mask' },
   { x: 4020, kind: 'egg' },
 ];
-const LASERS = [1180, 2860];
+const STATUES = [420, 1180, 1980, 2850, 3640];
+const LASERS = [1340, 3010];
+// 可以躲的掩體：展示台與雕像底座。hw = 半寬
+const COVERS = [
+  ...EXHIBITS.map(e => ({ x: e.x, hw: 54 })),
+  ...STATUES.map(x => ({ x, hw: 42 })),
+].sort((a, b) => a.x - b.x);
+const coverSpot = c => c.x - c.hw - 14; // 小偷蹲在掩體左側（背對警衛那一側）
+
+// 找最近的掩體；往回躲比往前衝更自然，所以往前的距離加權
+function pickCover(x) {
+  let best = null, bestCost = Infinity;
+  for (const c of COVERS) {
+    const d = coverSpot(c) - x;
+    if (d < -480 || d > 260) continue;
+    const cost = d > 0 ? d * 1.6 : -d;
+    if (cost < bestCost) { bestCost = cost; best = c; }
+  }
+  return best;
+}
 const BEACONS = [500, 1400, 2300, 3200, 4100];
 const FG_PILLARS = [];
 for (let x = 900; x < VAULT_X * FG_PARALLAX + 1600; x += 1350) FG_PILLARS.push(x);
@@ -77,6 +96,8 @@ export function createRenderer(canvas) {
     guardFacing: 1,
     thiefWalk: 0,
     thiefFacing: 1,
+    cover: null,     // 目前要躲的掩體
+    inCover: 0,      // 0..1，已經躲進掩體的程度
     breath: 0,
     guardPhase: 0,
     guardAim: 0,
@@ -650,6 +671,45 @@ export function createRenderer(canvas) {
     ctx.restore();
   }
 
+  function drawStatue(wx) {
+    const x = sx(wx);
+    if (x < -120 || x > viewW + 120) return;
+    const top = FLOOR - 128;
+    // 底座
+    const g = ctx.createLinearGradient(x - 40, 0, x + 40, 0);
+    g.addColorStop(0, '#1c2231');
+    g.addColorStop(0.35, '#232a3b');
+    g.addColorStop(1, '#0b0e16');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 38, top, 76, 128);
+    ctx.fillStyle = '#262e40';
+    ctx.fillRect(x - 46, top - 9, 92, 10);
+    ctx.fillRect(x - 46, FLOOR - 9, 92, 9);
+    ctx.fillStyle = 'rgba(170,200,255,0.16)';
+    ctx.fillRect(x - 46, top - 9, 92, 1.2);
+    ctx.fillRect(x - 38, top, 1.2, 128);
+    // 大理石胸像
+    const mg = ctx.createLinearGradient(x - 30, top - 100, x + 30, top);
+    mg.addColorStop(0, '#8f98ab');
+    mg.addColorStop(0.45, '#4d5568');
+    mg.addColorStop(1, '#1c2130');
+    ctx.fillStyle = mg;
+    ctx.beginPath();
+    ctx.moveTo(x - 30, top - 9);
+    ctx.quadraticCurveTo(x - 30, top - 42, x - 10, top - 50);
+    ctx.lineTo(x - 7, top - 60);
+    ctx.lineTo(x + 7, top - 60);
+    ctx.lineTo(x + 10, top - 50);
+    ctx.quadraticCurveTo(x + 30, top - 42, x + 30, top - 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x, top - 76, 14, 18, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x + 12, top - 80); ctx.lineTo(x + 17, top - 72); ctx.lineTo(x + 12, top - 70); ctx.fill();
+    ctx.strokeStyle = 'rgba(210,225,255,0.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(x, top - 76, 15, Math.PI * 0.9, Math.PI * 1.5); ctx.stroke();
+  }
+
   function drawLaser(wx) {
     const x = sx(wx);
     if (x < -100 || x > viewW + 100) return;
@@ -837,14 +897,24 @@ export function createRenderer(canvas) {
   function drawFlashlight(fig, thiefScreenX) {
     if (!fig || st.guardAlpha <= 0.01) return;
     const ox = fig.hand.x + st.guardFacing * 12, oy = fig.hand.y + 2;
-    // 手電筒落點：平常照前方地板，懷疑度高時掃向小偷
+    // 手電筒落點：平常照前方地板，懷疑度高時掃向小偷；小偷躲在掩體後面時只照得到掩體
     const idleTarget = ox + st.guardFacing * (260 + Math.sin(st.t * 0.9) * 70);
-    const target = lerp(idleTarget, thiefScreenX + 10, st.guardAim);
+    const blocked = st.cover && st.inCover > 0.5 && st.alarm <= 0;
+    const aimAt = blocked ? sx(st.cover.x + st.cover.hw) + 18 + Math.sin(st.t * 1.7) * 14 : thiefScreenX + 10;
+    let target = lerp(idleTarget, aimAt, st.guardAim);
+    if (blocked) target = st.guardFacing < 0 ? Math.max(target, aimAt) : Math.min(target, aimAt);
     const ty = FLOOR + 8;
     const ang = Math.atan2(ty - oy, target - ox);
     const len = Math.hypot(target - ox, ty - oy) * 1.25;
     const spread = 0.16 - st.guardAim * 0.04;
     ctx.save();
+    if (blocked && st.guardFacing < 0) {
+      // 掩體擋住光線：掩體左側（小偷那一側）照不到
+      ctx.beginPath();
+      ctx.rect(sx(st.cover.x - st.cover.hw), -1000, viewW + 2000, 3000);
+      ctx.rect(-1000, -1000, sx(st.cover.x - st.cover.hw) + 1000, FLOOR - 190 + 1000);
+      ctx.clip();
+    }
     ctx.globalCompositeOperation = 'lighter';
     ctx.globalAlpha = st.guardAlpha;
     const col = st.alarm > 0 ? '255,220,200' : '255,236,200';
@@ -970,30 +1040,48 @@ export function createRenderer(canvas) {
     let target = START_X + stepped * (END_X - START_X);
     if (mode === 'title') target = START_X + 840;
     if (mode === 'result' && g.success) target = VAULT_X + 60;
-    const hiding = g.phase === 'hide' || g.phase === 'alarm';
+    const alarm = g.phase === 'alarm';
+    const hiding = g.phase === 'hide' || alarm;
     st.hide = lerp(st.hide, hiding ? 1 : 0, 1 - Math.exp(-dt * 6));
-    const diff = target - st.thiefX;
-    const fleeing = diff < -1;
-    const speed = fleeing ? 260 : (hiding ? 22 : 78);
+    // 起疑時找掩體躲；被抓時被手電筒照出來、往回逃
+    if (g.phase === 'hide' && mode === 'game') {
+      if (!st.cover) st.cover = pickCover(st.thiefX);
+    } else {
+      st.cover = null;
+    }
+    if (st.cover) target = coverSpot(st.cover);
+    let diff = target - st.thiefX;
+    // 平常不往回走（躲完掩體可能站在路點前面，等進度追上就好）
+    if (!alarm && !st.cover && diff < 0 && mode === 'game') diff = 0;
+    const fleeing = alarm && diff < -1;
+    const speed = fleeing ? 260
+      : st.cover ? 170
+      : hiding ? 22
+      : 78 + Math.max(0, diff - 120) * 0.6 - (susp > 30 ? 30 : 0);
     const move = clamp(diff, -speed * dt, speed * dt);
     st.thiefX += move;
     const moving = Math.abs(move) > 0.01;
+    const settled = st.cover && Math.abs(coverSpot(st.cover) - st.thiefX) < 4;
+    st.inCover = lerp(st.inCover, settled ? 1 : 0, 1 - Math.exp(-dt * (settled ? 8 : 14)));
     st.thiefWalk = lerp(st.thiefWalk, moving ? 1 : 0, 1 - Math.exp(-dt * 8));
     if (moving) st.thiefFacing = move > 0 ? 1 : -1;
-    else if (g.phase !== 'alarm') st.thiefFacing = 1;
-    st.walkPhase += Math.abs(move) * (fleeing ? 0.07 : 0.111);
-    st.breath += dt * 2.2;
-    st.crouch = lerp(st.crouch, (moving ? 0.45 : 0.62) + st.hide * 0.35 - (fleeing ? 0.3 : 0), 1 - Math.exp(-dt * 5));
+    else if (!alarm) st.thiefFacing = 1;
+    st.walkPhase += Math.abs(move) * (fleeing || st.cover ? 0.075 : 0.111);
+    st.breath += dt * (hiding ? 4 : 2.2);
+    st.crouch = lerp(st.crouch, (moving ? 0.45 : 0.62) + st.hide * 0.35 + st.inCover * 0.2 - (fleeing ? 0.3 : 0), 1 - Math.exp(-dt * 5));
 
     // 警衛：在小偷前方來回巡邏，兩端停下來張望；起疑時轉身朝小偷走近
     const guardSusp = mode === 'title' ? 0 : susp;
     const aimTarget = st.alarm > 0 ? 1 : clamp((guardSusp - 25) / 75, 0, 1);
     st.guardAim = lerp(st.guardAim, aimTarget, 1 - Math.exp(-dt * 3));
     const alert = guardSusp >= 50 || g.phase === 'alarm';
-    const anchor = st.thiefX + Math.min(560, viewW * 0.62);
+    // 保持距離：窄螢幕時警衛有一部分時間在畫面外，只看得到手電筒照進來
+    const minGap = 220;
+    const anchor = st.thiefX + Math.max(minGap + 170, Math.min(560, viewW * 0.72));
     let gTarget;
     if (alert) {
-      gTarget = st.thiefX + Math.min(330, viewW * 0.42);
+      const cover = st.cover ? st.cover.x + st.cover.hw : st.thiefX;
+      gTarget = Math.max(cover + 150, st.thiefX + Math.max(260, Math.min(340, viewW * 0.5)));
     } else {
       if (st.guardWait > 0) st.guardWait -= dt;
       gTarget = anchor + st.guardDir * 170;
@@ -1004,7 +1092,7 @@ export function createRenderer(canvas) {
     const gMove = clamp(gDiff, -(alert ? 70 : 42) * dt, (alert ? 70 : 42) * dt);
     st.guardX += gMove;
     // 跟得太遠（例如小偷剛走完一大段）就直接拉回巡邏範圍
-    if (st.guardX < st.thiefX + 120) st.guardX = st.thiefX + 120;
+    if (st.guardX < st.thiefX + minGap - 20) st.guardX = st.thiefX + minGap - 20;
     st.guardWalk = lerp(st.guardWalk, Math.abs(gMove) > 0.01 ? 1 : 0, 1 - Math.exp(-dt * 6));
     st.guardPhase += Math.abs(gMove) * 0.119;
     if (alert) st.guardFacing = -1;
@@ -1034,7 +1122,7 @@ export function createRenderer(canvas) {
     // 鏡頭
     let camTarget;
     if (mode === 'title') camTarget = 200 + Math.sin(st.t * 0.05) * 160;
-    else camTarget = st.thiefX - viewW * 0.34;
+    else camTarget = st.thiefX - viewW * (viewW < 640 ? 0.24 : 0.34);
     if (mode === 'result' && g.success) camTarget = VAULT_X + 210 - viewW * 0.5;
     camTarget = clamp(camTarget, -40, VAULT_X + 700 - viewW);
     st.camX = lerp(st.camX, camTarget, 1 - Math.exp(-dt * (mode === 'title' ? 0.8 : 2.5)));
@@ -1055,24 +1143,28 @@ export function createRenderer(canvas) {
     drawBeacons();
 
     // 中景與角色先畫一次，再畫地板倒影
+    const thiefSX = sx(st.thiefX);
+    const lit = st.alarm > 0 ? st.alarm : st.guardAim * 0.5 * (1 - st.inCover);
+    const behindCover = st.inCover > 0.3;
+    const thief = () => drawFigure(thiefSX, FLOOR, {
+      kind: 'thief', facing: st.thiefFacing, phase: st.walkPhase, breath: st.breath,
+      crouch: st.crouch, walkAmp: st.thiefWalk,
+      rim: lit > 0.4 ? C.rimWarm : C.rimCold, rimDir: lit > 0.4 ? 1 : -1,
+    });
+    // 躲進掩體時小偷畫在展示台／雕像後面
     const mid = () => {
+      if (behindCover) thief();
+      for (const x of STATUES) drawStatue(x);
       for (const e of EXHIBITS) drawExhibit(e);
       for (const l of LASERS) drawLaser(l);
       drawVault(vTop);
     };
-    mid();
-
-    const thiefSX = sx(st.thiefX);
-    const lit = st.alarm > 0 ? st.alarm : st.guardAim * 0.5;
     const actors = () => {
       const fig = drawGuard(g.suspicion || 0);
-      drawFigure(thiefSX, FLOOR, {
-        kind: 'thief', facing: st.thiefFacing, phase: st.walkPhase, breath: st.breath,
-        crouch: st.crouch, walkAmp: st.thiefWalk,
-        rim: lit > 0.4 ? C.rimWarm : C.rimCold, rimDir: lit > 0.4 ? 1 : -1,
-      });
+      if (!behindCover) thief();
       return fig;
     };
+    mid();
 
     // 倒影
     ctx.save();
@@ -1183,11 +1275,15 @@ export function createRenderer(canvas) {
     reset() {
       st.thiefX = START_X;
       st.guardX = START_X + 560;
+      st.cover = null;
+      st.inCover = 0;
       st.vaultOpen = 0;
       st.guardAlpha = 1;
       st.alarm = 0;
       st.hide = 0;
     },
     onLightning(fn) { onLightning = fn; },
+    // 給 e2e 檢查角色位置用
+    debug: () => ({ thiefX: st.thiefX, guardX: st.guardX, coverX: st.cover?.x ?? null, inCover: st.inCover, viewW }),
   };
 }
