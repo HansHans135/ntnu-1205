@@ -1539,6 +1539,115 @@ export function createRenderer(canvas) {
     return figs;
   }
 
+  // 刑場：血紅的天、城牆與瞭望塔、柵欄後面圍觀的人群、火把、泥地，十字架立在正中間
+  function drawYard(vTop, vBot) {
+    const cx = sx(st.bust.x);
+    const sky = ctx.createLinearGradient(0, vTop, 0, FLOOR);
+    sky.addColorStop(0, '#12060a');
+    sky.addColorStop(0.65, '#3a1014');
+    sky.addColorStop(1, '#6a2418');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, vTop, viewW, FLOOR - vTop);
+    // 月亮
+    const mx = cx + 300, my = 150;
+    const mg = ctx.createRadialGradient(mx, my, 20, mx, my, 160);
+    mg.addColorStop(0, 'rgba(255,170,140,0.35)');
+    mg.addColorStop(1, 'rgba(255,170,140,0)');
+    ctx.fillStyle = mg;
+    ctx.fillRect(mx - 160, my - 160, 320, 320);
+    ctx.fillStyle = '#f0b8a0';
+    ctx.beginPath(); ctx.arc(mx, my, 42, 0, 7); ctx.fill();
+    // 雲
+    ctx.fillStyle = 'rgba(18,6,10,0.75)';
+    for (let i = 0; i < 6; i++) {
+      const x = ((i * 233 + st.t * 6) % (viewW + 400)) - 200;
+      ctx.beginPath(); ctx.ellipse(x, 110 + (i % 3) * 50, 140, 12, 0, 0, 7); ctx.fill();
+    }
+    // 城牆與垛口
+    const wallTop = FLOOR - 150;
+    ctx.fillStyle = '#160b0d';
+    ctx.fillRect(0, wallTop, viewW, FLOOR - wallTop);
+    for (let x = -((cx % 44) + 44); x < viewW + 44; x += 44) ctx.fillRect(x, wallTop - 18, 24, 18);
+    ctx.fillStyle = 'rgba(255,120,80,0.08)';
+    for (let y = wallTop + 14; y < FLOOR; y += 22) ctx.fillRect(0, y, viewW, 1);
+    // 瞭望塔
+    for (const tx of [cx - 420, cx + 480]) {
+      ctx.fillStyle = '#100709';
+      ctx.fillRect(tx - 34, wallTop - 120, 68, 120);
+      ctx.beginPath(); ctx.moveTo(tx - 50, wallTop - 118); ctx.lineTo(tx, wallTop - 170); ctx.lineTo(tx + 50, wallTop - 118); ctx.fill();
+      ctx.fillStyle = `rgba(255,170,80,${0.55 + 0.2 * Math.sin(st.t * 7 + tx)})`;
+      ctx.fillRect(tx - 7, wallTop - 90, 14, 20);
+    }
+    // 圍觀的人群：在柵欄後面一直晃，偶爾舉起拳頭
+    ctx.fillStyle = '#0a0507';
+    const r = rng(67);
+    for (let i = 0; i < 46; i++) {
+      const x = r() * (viewW + 40) - 20, row = r() < 0.5 ? 0 : 1;
+      if (Math.abs(x - cx) < 90) continue; // 十字架前面空出來
+      const bob = Math.abs(Math.sin(st.t * (3 + r() * 2) + i)) * 4;
+      const y = FLOOR - 42 - row * 14 - bob;
+      const sz = row ? 0.85 : 1;
+      ctx.beginPath(); ctx.arc(x, y - 30 * sz, 8 * sz, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(x, y, 15 * sz, 22 * sz, 0, Math.PI, 0); ctx.fill();
+      if (i % 5 === 0 && Math.sin(st.t * 5 + i) > 0.2) {
+        ctx.fillRect(x + 8 * sz, y - 44 * sz, 4, 26 * sz);
+        ctx.beginPath(); ctx.arc(x + 10 * sz, y - 46 * sz, 5, 0, 7); ctx.fill();
+      }
+    }
+    // 柵欄
+    ctx.fillStyle = '#2b1a10';
+    ctx.fillRect(0, FLOOR - 46, viewW, 5);
+    ctx.fillRect(0, FLOOR - 24, viewW, 5);
+    for (let x = -((cx % 52) + 52); x < viewW + 52; x += 52) ctx.fillRect(x, FLOOR - 56, 7, 56);
+    // 泥地
+    const gr = ctx.createLinearGradient(0, FLOOR, 0, vBot);
+    gr.addColorStop(0, '#3a2316');
+    gr.addColorStop(1, '#110905');
+    ctx.fillStyle = gr;
+    ctx.fillRect(0, FLOOR, viewW, vBot - FLOOR);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath(); ctx.ellipse(cx + 40, FLOOR + 10, 190, 18, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(120,80,50,0.35)';
+    const rs = rng(1205);
+    for (let i = 0; i < 40; i++) {
+      const x = rs() * viewW, y = FLOOR + 6 + rs() * (vBot - FLOOR - 10);
+      ctx.beginPath(); ctx.ellipse(x, y, 2 + rs() * 5, 1 + rs() * 2, 0, 0, 7); ctx.fill();
+    }
+    // 告示牌「刑場」
+    const px = cx - 280;
+    ctx.fillStyle = '#24160c';
+    ctx.fillRect(px - 4, FLOOR - 150, 8, 150);
+    ctx.fillStyle = '#4a3020';
+    ctx.fillRect(px - 26, FLOOR - 196, 52, 96);
+    ctx.strokeStyle = '#1a0f08';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(px - 26, FLOOR - 196, 52, 96);
+    ctx.font = '700 34px "Noto Serif TC", "Noto Sans TC", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#d8402e';
+    ctx.fillText('刑', px, FLOOR - 170);
+    ctx.fillText('場', px, FLOOR - 128);
+    // 火把
+    for (const tx of [cx - 150, cx + 250]) {
+      ctx.fillStyle = '#1e120a';
+      ctx.fillRect(tx - 3, FLOOR - 150, 6, 150);
+      const f = 1 + Math.sin(st.t * 17 + tx) * 0.12 + Math.sin(st.t * 29) * 0.06;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const tg = ctx.createRadialGradient(tx, FLOOR - 162, 4, tx, FLOOR - 162, 170 * f);
+      tg.addColorStop(0, 'rgba(255,170,70,0.45)');
+      tg.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = tg;
+      ctx.fillRect(tx - 180, FLOOR - 340, 360, 360);
+      ctx.fillStyle = 'rgba(255,140,40,0.9)';
+      ctx.beginPath(); ctx.ellipse(tx, FLOOR - 164, 9 * f, 18 * f, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,230,140,0.95)';
+      ctx.beginPath(); ctx.ellipse(tx, FLOOR - 160, 4, 9 * f, 0, 0, 7); ctx.fill();
+      ctx.restore();
+    }
+  }
+
   // 卡通打架煙：一團灰色的雲在原地抖，偶爾冒出拳頭和星星
   function drawBrawlCloud(x, y, t) {
     ctx.save();
@@ -1788,6 +1897,15 @@ export function createRenderer(canvas) {
     ctx.fillRect(0, 0, W, H);
     const shx = (Math.random() - 0.5) * st.shake * 14, shy = (Math.random() - 0.5) * st.shake * 10;
     ctx.setTransform(scale, 0, 0, scale, shx * scale, (offY + shy) * scale);
+
+    // 67 過場：黑場之後整個換到刑場，不畫博物館
+    if (st.bust && st.bust.t >= (BUST.black + BUST.cross) / 2) {
+      drawYard(vTop, vBot);
+      drawBust();
+      drawSparks();
+      post(vTop, vBot, g);
+      return;
+    }
 
     drawBackground(vTop, vBot);
     drawMoonShafts();

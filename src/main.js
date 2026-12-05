@@ -629,7 +629,7 @@ async function playBust() {
   renderer.busted(kind => (kind === 'whip' ? sfx.whip() : sfx.punch()));
   await wait(BUST.cross * 1000);
   if (engine !== e || screen !== 'game') return;
-  subtitle('綁上十字架', '專心的時候別比 67。', 'danger');
+  subtitle('押赴刑場', '綁上十字架，專心的時候別比 67。', 'danger');
   await wait((BUST.end - BUST.cross) * 1000);
   if (engine !== e || screen !== 'game') return;
   endHeist(false);
