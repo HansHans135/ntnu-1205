@@ -251,6 +251,14 @@ try {
   const shop = await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:shop')));
   check(shop.equipped === 'scarf' && shop.map === 'palace' && shop.bag.lockpick === 1 && shop.spent === 300, `商店買外觀、地圖、道具（花 ${shop.spent} 金幣）`);
   await page.screenshot({ path: `${OUT}/08c-shop.png` });
+  // 新道具：12 張道具卡都有圖示；再買 EX咖哩棒和珍奶帶進下一場
+  const cards = await page.$$eval('#shop-items .shop-card', els => els.map(e => !!e.querySelector('.item-icon svg')));
+  check(cards.length === 12 && cards.every(Boolean), `道具卡 ${cards.length} 張，每張都有圖示`);
+  await page.click('[data-buy=curry]');
+  await page.click('[data-buy=boba]');
+  await sleep(300);
+  const bag = await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:shop')).bag);
+  check(bag.curry === 1 && bag.boba === 1 && bag.lockpick === 1, '買了 EX咖哩棒和珍奶');
   await page.click('[data-shop-tab=maps]');
   await page.click('[data-equip=museum]');
   check((await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:shop')).map)) === 'museum', '地圖可以換回美術館');
@@ -263,9 +271,26 @@ try {
   await page.click('[data-action=start]');
   await sleep(1500);
   check(await page.evaluate(() => window.__ft.engine.state.bonusLockpicks) === 1, '商店買的開鎖器帶進下一場');
+  // 珍奶擋掉第一次分心，EX咖哩棒在第 3 位警衛到場時發動（直接餵引擎訊號：分心 0.1 秒、專心 3.5 秒，不用等真的時間）
+  const fired = await page.evaluate(() => {
+    const e = window.__ft.engine;
+    const log = [];
+    e.on((t, d) => t === 'item' && log.push(d.id));
+    for (let i = 0; i < 3; i++) {
+      e.tick(0.1, { phone: true });
+      if (i < 2) e.tick(3.5, {});
+    }
+    return { log, guards: e.state.guards, beam: document.querySelector('#fx-beam').classList.contains('go'), sub: document.querySelector('#subtitle').textContent };
+  });
+  check(fired.log.join() === 'boba,curry' && fired.guards === 1 && fired.beam && fired.sub.includes('EX咖哩棒'), `珍奶擋第一次、EX咖哩棒打暈增援（${fired.log.join('、')}）`);
+  await sleep(250);
+  await page.screenshot({ path: `${OUT}/08d-curry-beam.png` });
   await page.click('[data-action=abort]');
   await page.waitForSelector('#screen-result[data-active]', { timeout: 8000 });
   check((await page.textContent('#res-title')) === '行動中止', '撤退後顯示行動中止');
+  const resItems = await page.textContent('#res-items');
+  check(resItems.includes('EX咖哩棒（打暈 2 位警衛）') && resItems.includes('半糖少冰珍奶（擋下 1 位增援）') && resItems.includes('沒用到：備用開鎖器'), `結算列出道具：${resItems}`);
+  await page.screenshot({ path: `${OUT}/08e-result-items.png` });
   await page.close();
 
   // ── 鏡頭模式（Chromium 假鏡頭 + 真的 MediaPipe 模型）──

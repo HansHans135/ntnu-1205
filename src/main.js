@@ -36,6 +36,7 @@ const isTouch = matchMedia('(pointer: coarse)').matches;
 const prefs = loadPrefs();
 let screen = 'title';
 let engine = null;
+let carried = []; // 這場帶進來的商店道具 id（結算顯示用）
 let sensors = {};
 let demoSignals = { phone: false, away: false, noise: false, appSwitch: false };
 let stopCommits = null;
@@ -399,6 +400,7 @@ function begin(mode) {
   // 商店道具：背包裡每種自動帶一個進這場
   const loadout = takeLoadout(loadShop());
   saveShop(loadout.shop);
+  carried = loadout.ids;
   engine = createEngine({ goalSec: prefs.minutes * 60, mode, perks: loadout.perks });
   renderer.reset();
   result = null;
@@ -573,14 +575,19 @@ function onEngineEvent(type, data) {
   switch (type) {
     case 'hide':
       sfx.hide();
-      subtitle('警衛起疑了', '小偷躲進陰影裡。回到工作上，讓他冷靜下來。', 'warn');
+      if (engine.state.perks.box) subtitle('警衛起疑了', '小偷躲進瓦楞紙箱裡。回到工作上，懷疑度會降得比平常快一倍。', 'warn');
+      else subtitle('警衛起疑了', '小偷躲進陰影裡。回到工作上，讓他冷靜下來。', 'warn');
       break;
     case 'caught':
       sfx.alarm();
       renderer.caught();
       navigator.vibrate?.([200, 80, 200]);
       if (data.decoy) subtitle('替身玩偶擋下了', '警衛抓到的是玩偶，進度沒有退回。', 'warn');
+      else if (data.badge) subtitle('被發現了', `岩壁徽章擋下一半，進度只退回 ${fmt(Math.round(data.lost))}`, 'danger');
       else subtitle('被發現了', `警報響起，進度退回 ${fmt(Math.round(data.lost))}`, 'danger');
+      break;
+    case 'item':
+      onItem(data);
       break;
     case 'alarm-end':
       subtitle('警報解除', '再試一次，這次別再分心。');
@@ -596,7 +603,7 @@ function onEngineEvent(type, data) {
     case 'flow':
       sfx.achievement();
       music.setFlow(true);
-      subtitle('進入心流', `連續專心 ${fmt(data.at)}，小偷全身發光。接下來的專注，金幣多 20%。`);
+      subtitle('進入心流', `連續專心 ${fmt(data.at)}，小偷全身發光。接下來的專注，金幣多 ${Math.round(engine.state.flowBonus * 100)}%。`);
       break;
     case 'flow-end':
       music.setFlow(false);
@@ -640,6 +647,50 @@ async function playBust() {
   await wait((BUST.end - BUST.cross) * 1000);
   if (engine !== e || screen !== 'game') return;
   endHeist(false);
+}
+
+// 商店道具在場上發動：字幕＋音效。EX咖哩棒另外掃一道金色光束（CSS 疊在場景上，不動 render.js）
+function onItem({ id, knocked, grace }) {
+  if (id === 'curry') {
+    sfx.vault();
+    const beam = $('#fx-beam');
+    beam.classList.remove('go');
+    void beam.offsetWidth; // 重新觸發動畫
+    beam.classList.add('go');
+    navigator.vibrate?.([60, 40, 160]);
+    subtitle('EX咖哩棒！', `一道咖哩色的光束掃過走廊，${knocked} 位增援警衛全倒，懷疑度歸零。`);
+  } else if (id === 'boba') {
+    sfx.commit();
+    subtitle('珍奶救了你', '要來支援的警衛先去排隊買半糖少冰了，懷疑度沒有跳。', 'warn');
+  } else if (id === 'jacket') {
+    subtitle('佔位外套', `椅背上的外套讓警衛以為你還在，${grace} 秒內回來就沒事。`, 'warn');
+  }
+}
+
+// 結算：這場帶了哪些道具、各自派上什麼用場
+function itemSummary(ids, s) {
+  const did = {
+    lockpick: () => s.lockpicksUsed > 0 && `用掉 ${s.lockpicksUsed} 支`,
+    decoy: () => s.decoysUsed > 0 && `擋下 ${s.decoysUsed} 次`,
+    curry: () => s.curryUsed > 0 && `打暈 ${s.curryKnocked} 位警衛`,
+    boba: () => s.bobaUsed > 0 && '擋下 1 位增援',
+    badge: () => s.badgeSaved >= 1 && `少退 ${fmt(s.badgeSaved)}`,
+    energy: () => s.flowCount > 0 && `${fmt(s.flowAt)} 就進入心流`,
+    jacket: () => s.jacketUsed > 0 && `替你佔位 ${s.jacketUsed} 次`,
+    earplugs: () => s.distractSec.noise > 0 && '噪音懷疑度減半',
+    box: () => s.boxSec >= 1 && `在紙箱裡冷靜 ${fmt(s.boxSec)}`,
+    snack: () => s.maxGuards > 1 && '增援警衛變乖了',
+    glowstick: () => s.flowSec >= 1 && `心流金幣 +${Math.round(s.flowBonus * 100)}%`,
+    luckycat: () => s.coins > 0 && `金幣 +${Math.round(s.coinBoost * 100)}%`,
+  };
+  const name = id => ITEMS.find(i => i.id === id)?.name ?? id;
+  const used = [], idle = [];
+  for (const id of ids) {
+    const r = did[id]?.();
+    if (r) used.push(`${name(id)}（${r}）`);
+    else idle.push(name(id));
+  }
+  return [used.length ? `派上用場：${used.join('、')}` : '', idle.length ? `沒用到：${idle.join('、')}` : ''].filter(Boolean).join('\n'); // 兩種各一行（CSS pre-line）
 }
 
 function subtitle(head, text, tone = '') {
@@ -687,10 +738,10 @@ function updateHud() {
   put('#hud-picks', 'text', String(s.lockpicks));
   put('#hud-guards', 'text', `警衛 ×${s.guards}`);
   // 心流：還沒進入時顯示連續專心的計時，進入後變成金色徽章
-  put('#hud-flow', 'text', s.flow ? '心流中 · 金幣 +20%' : s.streak >= 5 ? `連續專心 ${fmt(s.streak)} / ${fmt(s.flowAt)}` : '');
+  put('#hud-flow', 'text', s.flow ? `心流中 · 金幣 +${Math.round(s.flowBonus * 100)}%` : s.streak >= 5 ? `連續專心 ${fmt(s.streak)} / ${fmt(s.flowAt)}` : '');
   put('#hud-flow', 'class', s.flow ? 'flow-badge mono on' : 'flow-badge mono');
   put('[data-action=lockpick]', 'disabled', s.lockpicks <= 0 || s.phase === 'alarm');
-  put('#hud-coins', 'text', String(computeCoins({ focusSec: s.focusSec, success: false, commits: 0, caught: s.caught, flowSec: s.flowSec }))); // commit 的金幣休息時才揭曉
+  put('#hud-coins', 'text', String(computeCoins({ focusSec: s.focusSec, success: false, commits: 0, caught: s.caught, flowSec: s.flowSec, flowBonus: s.flowBonus, coinBoost: s.coinBoost }))); // commit 的金幣休息時才揭曉
 
   // 目前生效中的分心
   const chips = s.active.map(k => `<span>${SIGNAL_LABELS[k]}</span>`);
@@ -1223,6 +1274,16 @@ const iconRenderer = createRenderer(iconCanvas);
 const ITEM_ICONS = {
   lockpick: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><circle cx="9" cy="16" r="5"/><path d="M14 16h14M23 16v4M27 16v3"/></svg>',
   decoy: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><circle cx="16" cy="8" r="4"/><path d="M16 12v10M10 15l6 2 6-2M12 29l4-7 4 7M7 6l2 2M25 6l-2 2"/></svg>',
+  earplugs: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><path d="M7 12a3 3 0 0 1 6 0v8a3 3 0 0 1-6 0zM16 15a3 3 0 0 1 6 0v8a3 3 0 0 1-6 0zM7 16h6M16 19h6M23 4h5l-5 5h5"/></svg>',
+  jacket: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><path d="M21 4v25M21 17h7M28 17v12M7 6h10l2 5-2 10H7L5 11zM10 6l2 4 2-4M12 10v11"/></svg>',
+  badge: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><path d="M16 3l11 6.5v13L16 29 5 22.5v-13zM16 9l6 3.5v7L16 23l-6-3.5v-7zM14 12l2.5 3.5L15 19"/></svg>',
+  boba: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><path d="M8 9h16M9.5 9l2 19h9l2-19M17 9l4-7M12 14h8"/><circle cx="14" cy="24" r="1.3"/><circle cx="18" cy="24" r="1.3"/><circle cx="16" cy="21" r="1.3"/><circle cx="13.5" cy="18.5" r="1.3"/><circle cx="18.5" cy="18.5" r="1.3"/></svg>',
+  energy: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><path d="M12 8a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v17a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2zM13 9h6M17 11l-3 6h4l-3 6M12 14c-3-2-7-1-9 2 3 0 6 0 9 1M20 14c3-2 7-1 9 2-3 0-6 0-9 1"/></svg>',
+  snack: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><path d="M9 7l1.75-2 1.75 2 1.75-2 1.75 2 1.75-2 1.75 2 1.75-2 1.75 2M9 7l1 21h12l1-21M12.5 21c2 2 5 2 7 0"/><circle cx="13" cy="15" r="1"/><circle cx="19" cy="15" r="1"/></svg>',
+  glowstick: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><path d="M7.5 22.5l11-11a2.1 2.1 0 0 1 3 3l-11 11a2.1 2.1 0 0 1-3-3zM10 20l3 3M24 5l1.5-2.5M27.5 9l2.5-1M27 14h3M19.5 5.5L19 3"/></svg>',
+  box: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><path d="M5 13h22v15H5zM5 13l4-6h14l4 6M16 7v6M10 19h12"/><circle cx="13" cy="21.5" r="0.9"/><circle cx="19" cy="21.5" r="0.9"/></svg>',
+  luckycat: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><path d="M9 9l1-5 4 3h4l4-3 1 5M8.5 12a7.5 7 0 0 0 15 0 7.5 7 0 0 0-15 0M12 11.5c.6.6 1.4.6 2 0M18 11.5c.6.6 1.4.6 2 0M15 15l1 1 1-1M10 18v10h12V18M22 19c3-1 4-5 4-9"/><circle cx="26" cy="8" r="2"/><circle cx="16" cy="23" r="2.5"/></svg>',
+  curry: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><path d="M16 2l2.5 4v14h-5V6zM9 20h14M16 20v6M6 8l3 1.5M26 8l-3 1.5M6 14h3M26 14h-3M18.5 11c1.2.4 1.2 2 0 2.4"/><circle cx="16" cy="28" r="1.6"/></svg>',
 };
 const coinPrice = price => `<span class="coin"></span>${price}`;
 
@@ -1331,10 +1392,13 @@ function showResult(success) {
   $('#res-coins').textContent = `+${s.coins - s.commits * 15}`; // commit 的金幣休息時才揭曉
   $('#res-streak').textContent = [
     result.lock ? `金庫密碼鎖 +${result.lock.bonus} 金幣${result.lock.perfect ? '（完美）' : ''}` : '',
-    s.flowSec >= 1 ? `心流 ${fmt(s.flowSec)}（金幣 +20%）` : '',
+    s.flowSec >= 1 ? `心流 ${fmt(s.flowSec)}（金幣 +${Math.round(s.flowBonus * 100)}%）` : '',
     result.streakUp ? `連續專注 ${result.stats.streak} 天` : '',
     s.commits ? '背包裡好像多了一個沉甸甸的袋子，休息時打開看看' : '',
   ].filter(Boolean).join('　·　');
+  const items = $('#res-items');
+  items.textContent = carried.length ? itemSummary(carried, s) : '';
+  items.hidden = !carried.length;
   showStage(result.career.stage, s);
   $('#res-rest').innerHTML = `休息 ${breakLength() / 60} 分鐘<span class="arrow"></span>`;
   showLoot(result.loot);

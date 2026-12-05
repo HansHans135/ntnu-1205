@@ -317,6 +317,22 @@ kbd { font-family: var(--mono); font-size: 10px; padding: 2px 5px; border: 1px s
 .res-stats b { font-size: clamp(20px, 2.6vw, 28px); font-weight: 500; }
 .res-streak { font-size: 13px; color: var(--amber); letter-spacing: 0.15em; min-height: 1em; }
 .res-streak:empty { display: none; }
+.res-items { font-size: 12px; color: var(--dim); line-height: 1.6; max-width: 560px; margin: 0 auto; text-align: center; white-space: pre-line; }
+
+/* EX咖哩棒：從左往右掃過走廊的金色光束，疊在場景上、介面底下，不擋操作 */
+.fx-beam {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: screen;
+  background-image: linear-gradient(180deg, transparent 40%, rgba(255, 186, 70, 0.45) 54%, rgba(255, 246, 214, 0.95) 60%, rgba(255, 186, 70, 0.45) 66%, transparent 80%);
+}
+.fx-beam.go { animation: fx-beam 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes fx-beam {
+  0% { opacity: 1; clip-path: inset(0 100% 0 0); background-color: rgba(255, 214, 130, 0); }
+  30% { opacity: 1; clip-path: inset(0 0 0 0); background-color: rgba(255, 214, 130, 0.3); }
+  100% { opacity: 0; clip-path: inset(0 0 0 0); background-color: rgba(255, 214, 130, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fx-beam.go { animation-duration: 0.6s; }
+}
 .report { border-left: 2px solid var(--amber); padding: 4px 0 4px 20px; }
 .report header { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; }
 .badge { font-size: 10px; letter-spacing: 0.12em; color: var(--dim); border: 1px solid var(--line); padding: 2px 6px; }

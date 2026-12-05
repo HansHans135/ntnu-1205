@@ -17,10 +17,20 @@ export const SKINS = [
   { id: 'gold', name: '黃金大盜', desc: '金色輪廓光加皇冠，傳說級的排場。', price: 800, look: { hat: 'crown', accent: '#d9a441', rim: 'rgba(255,205,110,0.95)' } },
 ];
 
-// 道具：perk 對應 engine 的 createEngine({ perks })
+// 道具：perk 對應 engine 的 createEngine({ perks })，數值在 engine.js 開頭（CURRY_AT、BADGE_SCALE…）
 export const ITEMS = [
   { id: 'lockpick', name: '備用開鎖器', desc: '下一場開局就有 1 支開鎖器，不用等 commit。', price: 40, perk: 'lockpicks' },
   { id: 'decoy', name: '替身玩偶', desc: '下一場第一次被抓時，警衛抓到的是玩偶：進度不退、不算被抓。', price: 80, perk: 'decoys' },
+  { id: 'earplugs', name: '夜市耳塞', desc: '三組五十塊的那種。噪音增加的懷疑度減半。', price: 30, perk: 'earplugs' },
+  { id: 'jacket', name: '佔位外套', desc: '掛在椅背上假裝你還在。離開座位的寬限從 6 秒延長到 30 秒。', price: 40, perk: 'jacket' },
+  { id: 'badge', name: '岩壁徽章', desc: '防禦力上升！被抓時退回的進度減半。', price: 50, perk: 'badge' },
+  { id: 'boba', name: '半糖少冰珍奶', desc: '警衛的最愛。第一次分心時，要來支援的警衛先去排隊買珍奶：不加人，懷疑度也不跳。', price: 50, perk: 'boba' },
+  { id: 'energy', name: '猛牛能量飲', desc: '喝了會長出翅膀（並沒有）。進入心流需要的時間減半。', price: 60, perk: 'energy' },
+  { id: 'snack', name: '綠色那包', desc: '工程師都會在機房放一包的綠色零食，放了機器跟警衛都會變乖。增援警衛帶來的加速減半。', price: 70, perk: 'snack' },
+  { id: 'glowstick', name: '演唱會螢光棒', desc: '心流時揮起來！心流期間的金幣加成從 20% 提高到 50%。', price: 80, perk: 'glowstick' },
+  { id: 'box', name: '瓦楞紙箱', desc: '躲進去，警衛只會覺得這箱子怪怪的。躲藏時專心，懷疑度降得快一倍。', price: 90, perk: 'box' },
+  { id: 'luckycat', name: '招財貓', desc: '一直招手，招來的都是金幣。這場結算金幣 +30%（commit 的金幣不算）。', price: 100, perk: 'luckycat' },
+  { id: 'curry', name: 'EX咖哩棒', desc: '傳說中的聖劍，聞起來是咖哩味。第 3 位警衛趕到時自動發動：增援警衛全倒，懷疑度歸零。', price: 300, perk: 'curry' },
 ];
 
 // owned：買過的外觀與地圖 id；equipped：目前外觀；map：目前地圖
@@ -67,19 +77,21 @@ export function equip(shop, id) {
   return MAPS.some(m => m.id === id) ? { ...shop, map: id } : { ...shop, equipped: id };
 }
 
-// 開始一場行動時呼叫：背包裡每種道具各拿一個出來
+// 開始一場行動時呼叫：背包裡每種道具各拿一個出來（used：名字，給字幕；ids：給結算畫面）
 export function takeLoadout(shop) {
   const bag = { ...shop.bag };
   const perks = {};
   const used = [];
+  const ids = [];
   for (const it of ITEMS) {
     if (bag[it.id] > 0) {
       bag[it.id] -= 1;
       perks[it.perk] = (perks[it.perk] || 0) + 1;
       used.push(it.name);
+      ids.push(it.id);
     }
   }
-  return { shop: { ...shop, bag }, perks, used };
+  return { shop: { ...shop, bag }, perks, used, ids };
 }
 
 export const skinLook = id => (SKINS.find(k => k.id === id) || SKINS[0]).look;
