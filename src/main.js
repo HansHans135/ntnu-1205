@@ -3,7 +3,7 @@ import { createRenderer } from './game/render.js';
 import { createVaultLock, TIME_LIMIT as VAULT_TIME } from './game/vault.js';
 import { music, sfx, restMusic } from './audio/music.js';
 import { createRestScene } from './game/rest.js';
-import { loadCareer, saveCareer, applySession, levelInfo, currentStage, stageChecks, allCleared, STAGES } from './services/career.js';
+import { loadCareer, saveCareer, applySession, levelInfo, currentStage, stageChecks, allCleared, STAGES, CHAPTERS, chapterOf } from './services/career.js';
 import { createCameraSensor } from './sensors/camera.js';
 import { createMicSensor } from './sensors/mic.js';
 import { createPhoneSensor } from './sensors/phone.js';
@@ -64,7 +64,7 @@ renderer.setSkin(skinLook(loadShop().equipped));
 renderer.setMap(mapTheme(loadShop().map));
 
 function loadPrefs() {
-  const def = { mode: isTouch ? 'phone' : 'camera', minutes: 25, repo: '', mic: true, remote: false, wanted: true, muted: false };
+  const def = { mode: isTouch ? 'phone' : 'camera', minutes: 25, repo: '', mic: true, remote: false, wanted: true, muted: false, rest: 5 };
   try { return { ...def, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch { return def; }
 }
 function savePrefs() {
@@ -112,13 +112,15 @@ function renderMission() {
   const checks = stageChecks(st, null, { demo });
   box.innerHTML = `<span class="mono dim">MISSION ${String(c.cleared + 1).padStart(2, '0')} / ${STAGES.length}</span>
     <b>${st.name}<em class="mono">過關 +${st.reward} 金幣</em></b><p>${st.desc}</p>
-    <ul>${checks.map(k => `<li class="${k.waived ? 'waived' : ''}">${k.label}${k.waived ? '<small>（示範模式不計）</small>' : ''}</li>`).join('')}</ul>`;
+    <ul>${checks.map(k => `<li class="${k.waived ? 'waived' : ''}">${k.label}${k.waived ? '<small>（示範模式不計）</small>' : ''}</li>`).join('')}</ul>
+    <button class="mission-route" data-action="route">查看行動路線<span class="arrow"></span></button>`;
 }
 
 // ── 簡報設定 ──
 function syncBriefing() {
   for (const b of $$('.mode')) b.setAttribute('aria-checked', String(b.dataset.mode === prefs.mode));
-  for (const b of $$('.durations button')) b.setAttribute('aria-pressed', String(Number(b.dataset.min) === prefs.minutes));
+  for (const b of $$('[data-min]')) b.setAttribute('aria-pressed', String(Number(b.dataset.min) === prefs.minutes));
+  for (const b of $$('[data-rest]')) b.setAttribute('aria-pressed', String(Number(b.dataset.rest) === prefs.rest));
   $('#repo').value = prefs.repo;
   $('#use-mic').checked = prefs.mic;
   $('#mic-toggle').hidden = prefs.mode !== 'camera';
@@ -133,8 +135,12 @@ $$('.mode').forEach(b => b.addEventListener('click', () => {
   if (prefs.mode === 'demo' && prefs.minutes > 5) prefs.minutes = 1;
   savePrefs(); syncBriefing(); sfx.ui();
 }));
-$$('.durations button').forEach(b => b.addEventListener('click', () => {
+$$('[data-min]').forEach(b => b.addEventListener('click', () => {
   prefs.minutes = Number(b.dataset.min); savePrefs(); syncBriefing(); sfx.ui();
+}));
+// 休息時間：玩家自己選，結算後的「休息」就照這個長度
+$$('[data-rest]').forEach(b => b.addEventListener('click', () => {
+  prefs.rest = Number(b.dataset.rest); savePrefs(); syncBriefing(); sfx.ui();
 }));
 $('#repo').addEventListener('change', e => { prefs.repo = e.target.value.trim(); savePrefs(); });
 $('#use-mic').addEventListener('change', e => { prefs.mic = e.target.checked; savePrefs(); });
@@ -1106,7 +1112,7 @@ function showResult(success) {
     s.commits ? '背包裡好像多了一個沉甸甸的袋子，休息時打開看看' : '',
   ].filter(Boolean).join('　·　');
   showStage(result.career.stage, s);
-  $('#res-rest').innerHTML = `休息 ${breakLength(s.goalSec) / 60} 分鐘<span class="arrow"></span>`;
+  $('#res-rest').innerHTML = `休息 ${breakLength() / 60} 分鐘<span class="arrow"></span>`;
   showLoot(result.loot);
   $('#res-achv').innerHTML = '';
   if (result.achievements.length) {
@@ -1190,6 +1196,124 @@ function toggleQr() {
     : `<code>${url}</code>`;
 }
 
+// ── 行動路線：上下滑動的關卡地圖 ──
+// 關卡沿著一條蜿蜒的路排下來：打過的是金色、目前這關會發光並有「潛入」泡泡、還沒到的上鎖；
+// 每章最後有一個寶箱，小偷站在目前這關旁邊。點關卡跳出說明卡
+const ROUTE_GAP = 132;   // 相鄰兩關的高度
+const CH_GAP = 110;      // 章節標題佔的高度
+const ROUTE_ICONS = {
+  done: '<svg viewBox="0 0 32 32"><path d="M16 5l3.2 6.6 7.3 1-5.3 5.1 1.3 7.2L16 21.5l-6.5 3.4 1.3-7.2-5.3-5.1 7.3-1z"/></svg>',
+  current: '<svg viewBox="0 0 32 32"><circle cx="11" cy="16" r="5"/><path d="M16 16h12M24 16v4M28 16v3"/></svg>',
+  locked: '<svg viewBox="0 0 32 32"><rect x="8" y="14" width="16" height="12" rx="1.5"/><path d="M11 14v-3a5 5 0 0 1 10 0v3M16 19v3"/></svg>',
+  chest: '<svg viewBox="0 0 40 32"><path d="M5 13h30v15H5zM5 13c0-6 4-9 15-9s15 3 15 9M5 18h30"/><rect x="17" y="15" width="6" height="7" rx="1"/></svg>',
+  chestOpen: '<svg viewBox="0 0 40 32"><path d="M5 16h30v12H5zM5 16l3-11h24l3 11M5 20h30"/><rect x="17" y="17" width="6" height="6" rx="1"/><path d="M14 9l2 3M20 6v4M26 9l-2 3"/></svg>',
+};
+
+function openRoute() {
+  $('#qr-panel').classList.remove('open');
+  show('route');
+  $('#route-pop').hidden = true;
+  renderRoute();
+  const cur = $('#route-map .node.current') || [...$$('#route-map .node')].pop();
+  const sc = $('#route-scroll');
+  if (cur) sc.scrollTop = Math.max(0, cur.offsetTop - sc.clientHeight / 2);
+  syncRouteBanner();
+}
+
+function renderRoute() {
+  const c = loadCareer();
+  const lv = levelInfo(c.xp);
+  $('#route-lv').textContent = `Lv.${lv.level}`;
+  $('#route-rank').textContent = lv.rank;
+  const map = $('#route-map');
+  const W = map.clientWidth || 360;
+  const amp = Math.min(120, W * 0.28);
+  const xAt = t => W / 2 + Math.sin(t * 1.05) * amp;
+  const pts = [];
+  let y = 30, html = '';
+  STAGES.forEach((st, i) => {
+    const chi = chapterOf(i);
+    const ch = CHAPTERS[chi];
+    if (ch.from === i) {
+      html += `<div class="route-chapter${c.cleared > ch.to ? ' done' : ''}" data-ch="${chi}" style="top:${y}px"><span class="mono">CHAPTER ${chi + 1}</span><b>${ch.name}</b><small>${ch.sub}</small></div>`;
+      y += CH_GAP;
+    }
+    const state = i < c.cleared ? 'done' : i === c.cleared ? 'current' : 'locked';
+    const x = xAt(i);
+    pts.push({ x, y, state });
+    html += `<button class="node ${state}" data-stage="${i}" style="left:${x}px;top:${y}px" aria-label="第 ${i + 1} 關 ${st.name}">${ROUTE_ICONS[state]}<span class="node-name">${String(i + 1).padStart(2, '0')} ${st.name}</span>${state === 'current' ? '<em class="bubble">潛入</em>' : ''}</button>`;
+    if (state === 'current') {
+      const side = x < W / 2 ? 1 : -1;
+      html += `<canvas class="route-thief" style="left:${x + side * Math.min(118, W * 0.3)}px;top:${y - 18}px"></canvas>`;
+    }
+    y += ROUTE_GAP;
+    // 每章的最後放一個寶箱：擺在路的另一側，不跟關卡名字疊在一起
+    if (ch.to === i) {
+      const open = c.cleared > ch.to;
+      const cx = W - x;
+      pts.push({ x: cx, y, state: open ? 'done' : 'locked' });
+      html += `<div class="chest${open ? ' open' : ''}" style="left:${cx}px;top:${y}px" title="${open ? '整章得手' : '打完這一章就能打開'}">${ROUTE_ICONS[open ? 'chestOpen' : 'chest']}</div>`;
+      y += ROUTE_GAP * 0.8;
+    }
+  });
+  const H = y + 60;
+  // 路線：用曲線把關卡和寶箱串起來，走過的路是金色
+  let path = '';
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1], b = pts[k], my = (a.y + b.y) / 2;
+    const cls = a.state === 'done' && b.state !== 'locked' ? 'walked' : '';
+    path += `<path class="${cls}" d="M${a.x} ${a.y}C${a.x} ${my} ${b.x} ${my} ${b.x} ${b.y}"/>`;
+  }
+  map.style.height = `${H}px`;
+  map.innerHTML = `<svg class="route-path" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${path}</svg>${html}`;
+  // 小偷：跟商店預覽一樣，用離屏 renderer 畫好再貼上
+  const tc = map.querySelector('.route-thief');
+  if (tc) {
+    iconRenderer.portrait(skinLook(loadShop().equipped), 1.3, 0);
+    const d = Math.min(window.devicePixelRatio || 1, 2);
+    tc.width = Math.round(tc.clientWidth * d) || 120;
+    tc.height = Math.round(tc.clientHeight * d) || 130;
+    tc.getContext('2d').drawImage(iconCanvas, 0, 0, tc.width, tc.height);
+  }
+}
+
+// 頂端的章節橫幅跟著捲動，換成目前看到的那一章
+function syncRouteBanner() {
+  const sc = $('#route-scroll');
+  let chi = 0;
+  for (const el of $$('#route-map .route-chapter')) if (el.offsetTop <= sc.scrollTop + sc.clientHeight * 0.35) chi = Number(el.dataset.ch);
+  const c = loadCareer();
+  const ch = CHAPTERS[chi];
+  const got = Math.max(0, Math.min(c.cleared, ch.to + 1) - ch.from);
+  $('#route-banner-sub').textContent = `CHAPTER ${chi + 1} · ${got}/${ch.to - ch.from + 1}`;
+  $('#route-banner-title').textContent = ch.name;
+  $('#route-banner').dataset.ch = chi;
+}
+$('#route-scroll').addEventListener('scroll', syncRouteBanner, { passive: true });
+
+function showStagePop(i) {
+  const c = loadCareer();
+  const st = STAGES[i];
+  const state = i < c.cleared ? 'done' : i === c.cleared ? 'current' : 'locked';
+  const checks = stageChecks(st, null, { demo: prefs.mode === 'demo' });
+  const foot = state === 'current'
+    ? '<button class="btn primary" data-action="briefing">潛入這關<span class="arrow"></span></button>'
+    : state === 'done' ? '<span class="pop-tag gold">已得手</span>' : '<span class="pop-tag">先打下前一關</span>';
+  const pop = $('#route-pop');
+  pop.className = `route-pop ${state}`;
+  pop.innerHTML = `<span class="mono dim">MISSION ${String(i + 1).padStart(2, '0')} · ${CHAPTERS[chapterOf(i)].name}</span>
+    <b>${st.name}</b><p>${st.desc}</p>
+    <ul>${checks.map(k => `<li class="${k.waived ? 'waived' : ''}">${k.label}${k.waived ? '<small>（示範模式不計）</small>' : ''}</li>`).join('')}</ul>
+    <div class="pop-foot"><span class="mono gold">過關 +${st.reward} 金幣</span>${foot}</div>`;
+  pop.hidden = false;
+}
+$('#route-map').addEventListener('click', e => {
+  const n = e.target.closest('[data-stage]');
+  if (!n) { $('#route-pop').hidden = true; return; }
+  sfx.ui();
+  showStagePop(Number(n.dataset.stage));
+});
+
 // ── 關卡結果 ──
 function showStage(stage, s) {
   const box = $('#res-stage');
@@ -1218,11 +1342,10 @@ const BREATH_IN = 4, BREATH_OUT = 6;
 const restCanvas = $('#rest-scene');
 const restScene = createRestScene(restCanvas);
 
-function breakLength(goalSec) {
-  if (goalSec <= 300) return 60;
-  const today = dayKey();
-  const n = loadStats().sessions.filter(x => x.success && x.at && dayKey(new Date(x.at)) === today).length;
-  return n > 0 && n % 4 === 0 ? 900 : 300;
+// 休息長度由玩家在行動簡報自己選（prefs.rest，分鐘）
+function breakLength() {
+  const min = Number(prefs.rest);
+  return (min > 0 && min <= 60 ? min : 5) * 60;
 }
 
 // 結算時把 commit 的獎勵和經驗值先收起來，休息時才打開；沒休息就留到下次休息一起揭曉
@@ -1236,7 +1359,7 @@ function stashReveal(entry) {
 function startRest() {
   typing++;
   speechSynthesis?.cancel?.();
-  const total = breakLength(engine?.state.goalSec ?? prefs.minutes * 60);
+  const total = breakLength();
   rest = { total, left: total, done: false, timers: [], tip: 0, tipAt: 0 };
   music.stop();
   restMusic.start();
@@ -1384,7 +1507,7 @@ const actions = {
   'fake-commit': () => engine?.addCommits(1),
   again: () => { stopRest(); music.start(); typing++; speechSynthesis?.cancel?.(); $('#poster-view').hidden = true; syncBriefing(); show('briefing'); },
   rest: () => startRest(),
-  career: () => actions.briefing(),
+  route: () => openRoute(),
   'rest-skip': () => finishRest(true),
   narrate,
   poster: openPoster,
@@ -1434,7 +1557,7 @@ addEventListener('keydown', e => {
     if (k === 'l') engine.useLockpick();
     if (k === 'c' && engine.state.mode === 'demo') engine.addCommits(1);
   }
-  if (k === 'escape' && (screen === 'briefing' || screen === 'archive' || screen === 'shop')) goHome();
+  if (k === 'escape' && (screen === 'briefing' || screen === 'archive' || screen === 'shop' || screen === 'route')) goHome();
   if (k === 'escape' && !$('#poster-view').hidden) $('#poster-view').hidden = true;
 });
 addEventListener('keyup', e => {

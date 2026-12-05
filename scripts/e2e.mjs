@@ -56,6 +56,8 @@ try {
   await sleep(900);
   await page.click('[data-mode=demo]');
   await page.click('[data-min="1"]');
+  await page.click('[data-rest="1"]');
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:prefs')).rest === 1), '簡報可以自己設定休息時間');
   await page.screenshot({ path: `${OUT}/02-briefing.png` });
   await page.click('[data-action=start]');
   await sleep(1200);
@@ -131,7 +133,7 @@ try {
   await page.click('[data-action=rest]');
   await sleep(600);
   check(await page.isVisible('#screen-rest[data-active]'), '進入休息畫面');
-  check(await page.evaluate(() => window.__ft.rest?.total === 60), '短行動休息 1 分鐘');
+  check(await page.evaluate(() => window.__ft.rest?.total === 60), '休息長度照簡報設定（1 分鐘）');
   await page.waitForSelector('.reveal-card.bag.show', { timeout: 6000 });
   check((await page.textContent('.reveal-card.bag')).includes('+1 把鑰匙'), '休息時揭曉 commit 換來的鑰匙');
   await page.waitForSelector('.reveal-card.xp.show', { timeout: 6000 });
@@ -144,6 +146,24 @@ try {
   await page.click('#screen-rest [data-action=home]');
   await sleep(1500);
   check((await page.textContent('#career-lv')).startsWith('Lv.'), '首頁顯示生涯等級');
+
+  // 行動路線：可以上下滑動的關卡地圖
+  await page.click('#career-chip');
+  await sleep(900);
+  check(await page.isVisible('#screen-route[data-active]'), '點等級卡打開行動路線');
+  const route = await page.evaluate(() => ({
+    nodes: document.querySelectorAll('#route-map .node').length,
+    done: document.querySelectorAll('#route-map .node.done').length,
+    current: document.querySelector('#route-map .node.current')?.dataset.stage,
+    scrollable: document.querySelector('#route-scroll').scrollHeight > document.querySelector('#route-scroll').clientHeight,
+  }));
+  check(route.nodes === 10 && route.done === 1 && route.current === '1' && route.scrollable, `路線地圖 10 關、第 1 關打過、目前在第 2 關、可以捲動（${JSON.stringify(route)}）`);
+  await page.click('#route-map .node.current');
+  await sleep(400);
+  check(await page.isVisible('#route-pop [data-action=briefing]'), '點目前關卡跳出說明卡和「潛入這關」');
+  await page.screenshot({ path: `${OUT}/07d-route.png` });
+  await page.click('#screen-route [data-action=home]');
+  await sleep(900);
   check((await page.textContent('[data-stat=heists]')) === '1', '回首頁後顯示成功潛入次數');
   check(/^[1-9]\d*\/\d+$/.test(await page.textContent('#archive-count')), '首頁檔案室顯示成就數');
 
