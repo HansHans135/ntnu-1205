@@ -326,21 +326,23 @@
       </div>
     </section>
 
-    <!-- 行動路線：可以上下滑動的關卡地圖 -->
+    <!-- 行動路線：作案路線圖，可以上下滑動 -->
     <section class="screen" id="screen-route">
-      <div class="route-wrap">
-        <header class="route-head">
-          <div class="route-banner" id="route-banner">
-            <span class="mono" id="route-banner-sub">CHAPTER 1</span>
-            <b id="route-banner-title">街頭新手</b>
+      <div class="archive route-wrap">
+        <header class="dossier-head">
+          <div>
+            <span class="mono dim">CAREER ROUTE</span>
+            <h2>行動路線</h2>
           </div>
-          <div class="route-lv"><span class="lv mono" id="route-lv">Lv.1</span><span id="route-rank">見習扒手</span></div>
-          <button class="icon-btn" data-action="home" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          <div class="route-head-right">
+            <div class="route-lv"><span class="lv mono" id="route-lv">Lv.1</span><span id="route-rank">見習扒手</span></div>
+            <button class="icon-btn" data-action="home" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          </div>
         </header>
-        <div class="route-scroll" id="route-scroll">
+        <div class="route-sub mono"><span id="route-chapter-now">CHAPTER 1 · 街頭新手</span><span>案件 <b id="route-total">0/10</b></span></div>
+        <div class="archive-body route-scroll" id="route-scroll">
           <div class="route-map" id="route-map"></div>
         </div>
-        <div class="route-pop" id="route-pop" hidden></div>
       </div>
     </section>
 

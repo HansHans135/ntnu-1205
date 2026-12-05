@@ -1196,27 +1196,22 @@ function toggleQr() {
     : `<code>${url}</code>`;
 }
 
-// ── 行動路線：上下滑動的關卡地圖 ──
-// 關卡沿著一條蜿蜒的路排下來：打過的是金色、目前這關會發光並有「潛入」泡泡、還沒到的上鎖；
-// 每章最後有一個寶箱，小偷站在目前這關旁邊。點關卡跳出說明卡
-const ROUTE_GAP = 132;   // 相鄰兩關的高度
-const CH_GAP = 110;      // 章節標題佔的高度
+// ── 行動路線：作案路線圖 ──
+// 跟檔案室同一種偵探檔案風格：中間一條作案路線，關卡是一張張案件卡左右交錯釘在線上。
+// 打過的蓋「得手」章、目前這關是「目標」並可以直接潛入、後面的是塗黑的機密檔案；每章結尾是一座章節金庫
 const ROUTE_ICONS = {
-  done: '<svg viewBox="0 0 32 32"><path d="M16 5l3.2 6.6 7.3 1-5.3 5.1 1.3 7.2L16 21.5l-6.5 3.4 1.3-7.2-5.3-5.1 7.3-1z"/></svg>',
-  current: '<svg viewBox="0 0 32 32"><circle cx="11" cy="16" r="5"/><path d="M16 16h12M24 16v4M28 16v3"/></svg>',
-  locked: '<svg viewBox="0 0 32 32"><rect x="8" y="14" width="16" height="12" rx="1.5"/><path d="M11 14v-3a5 5 0 0 1 10 0v3M16 19v3"/></svg>',
-  chest: '<svg viewBox="0 0 40 32"><path d="M5 13h30v15H5zM5 13c0-6 4-9 15-9s15 3 15 9M5 18h30"/><rect x="17" y="15" width="6" height="7" rx="1"/></svg>',
-  chestOpen: '<svg viewBox="0 0 40 32"><path d="M5 16h30v12H5zM5 16l3-11h24l3 11M5 20h30"/><rect x="17" y="17" width="6" height="6" rx="1"/><path d="M14 9l2 3M20 6v4M26 9l-2 3"/></svg>',
+  vault: '<svg viewBox="0 0 32 32"><rect x="4" y="5" width="24" height="22"/><circle cx="16" cy="16" r="6"/><path d="M16 10v2M16 20v2M10 16h2M20 16h2M7 27v2M25 27v2"/></svg>',
+  lock: '<svg viewBox="0 0 24 24"><rect x="6" y="11" width="12" height="9"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>',
 };
+const STAMP = { done: '得手', current: '目標', locked: '機密' };
 
 function openRoute() {
   $('#qr-panel').classList.remove('open');
   show('route');
-  $('#route-pop').hidden = true;
   renderRoute();
-  const cur = $('#route-map .node.current') || [...$$('#route-map .node')].pop();
+  const cur = $('#route-map .case.current') || [...$$('#route-map .case')].pop();
   const sc = $('#route-scroll');
-  if (cur) sc.scrollTop = Math.max(0, cur.offsetTop - sc.clientHeight / 2);
+  if (cur) sc.scrollTop = Math.max(0, cur.offsetTop - sc.clientHeight / 3);
   syncRouteBanner();
 }
 
@@ -1225,47 +1220,41 @@ function renderRoute() {
   const lv = levelInfo(c.xp);
   $('#route-lv').textContent = `Lv.${lv.level}`;
   $('#route-rank').textContent = lv.rank;
-  const map = $('#route-map');
-  const W = map.clientWidth || 360;
-  const amp = Math.min(120, W * 0.28);
-  const xAt = t => W / 2 + Math.sin(t * 1.05) * amp;
-  const pts = [];
-  let y = 30, html = '';
+  $('#route-total').textContent = `${Math.min(c.cleared, STAGES.length)}/${STAGES.length}`;
+  const demo = prefs.mode === 'demo';
+  let html = '<div class="route-line"><i id="route-walked"></i></div>';
   STAGES.forEach((st, i) => {
     const chi = chapterOf(i);
     const ch = CHAPTERS[chi];
     if (ch.from === i) {
-      html += `<div class="route-chapter${c.cleared > ch.to ? ' done' : ''}" data-ch="${chi}" style="top:${y}px"><span class="mono">CHAPTER ${chi + 1}</span><b>${ch.name}</b><small>${ch.sub}</small></div>`;
-      y += CH_GAP;
+      const got = Math.max(0, Math.min(c.cleared, ch.to + 1) - ch.from);
+      html += `<div class="route-chapter" data-ch="${chi}"><span class="mono">FILE ${'ABC'[chi]} · CHAPTER ${chi + 1}</span><b>${ch.name}</b><small>${ch.sub}</small><em class="mono">${got}/${ch.to - ch.from + 1}</em></div>`;
     }
     const state = i < c.cleared ? 'done' : i === c.cleared ? 'current' : 'locked';
-    const x = xAt(i);
-    pts.push({ x, y, state });
-    html += `<button class="node ${state}" data-stage="${i}" style="left:${x}px;top:${y}px" aria-label="第 ${i + 1} 關 ${st.name}">${ROUTE_ICONS[state]}<span class="node-name">${String(i + 1).padStart(2, '0')} ${st.name}</span>${state === 'current' ? '<em class="bubble">潛入</em>' : ''}</button>`;
-    if (state === 'current') {
-      const side = x < W / 2 ? 1 : -1;
-      html += `<canvas class="route-thief" style="left:${x + side * Math.min(118, W * 0.3)}px;top:${y - 18}px"></canvas>`;
-    }
-    y += ROUTE_GAP;
-    // 每章的最後放一個寶箱：擺在路的另一側，不跟關卡名字疊在一起
+    const checks = stageChecks(st, null, { demo });
+    const secret = state === 'locked';
+    html += `<article class="case ${state} ${i % 2 ? 'right' : 'left'}" data-stage="${i}">
+      <i class="pin"></i>
+      <div class="case-card">
+        <header><span class="mono">CASE ${String(i + 1).padStart(2, '0')}</span><span class="stamp">${STAMP[state]}</span></header>
+        <b>${st.name}</b>
+        <p>${secret ? '<span class="redact">████████</span> <span class="redact">██████</span>' : st.desc}</p>
+        <ul>${checks.map(k => `<li class="${k.waived ? 'waived' : ''}">${k.label}${k.waived ? '<small>（示範不計）</small>' : ''}</li>`).join('')}</ul>
+        <footer><span class="mono">過關 +${st.reward} 金幣</span>${state === 'current' ? '<button class="btn primary" data-action="briefing">潛入這關<span class="arrow"></span></button>' : secret ? `<span class="locked-tag">${ROUTE_ICONS.lock}先打下前一關</span>` : ''}</footer>
+        ${state === 'current' ? '<canvas class="route-thief"></canvas>' : ''}
+      </div>
+    </article>`;
     if (ch.to === i) {
       const open = c.cleared > ch.to;
-      const cx = W - x;
-      pts.push({ x: cx, y, state: open ? 'done' : 'locked' });
-      html += `<div class="chest${open ? ' open' : ''}" style="left:${cx}px;top:${y}px" title="${open ? '整章得手' : '打完這一章就能打開'}">${ROUTE_ICONS[open ? 'chestOpen' : 'chest']}</div>`;
-      y += ROUTE_GAP * 0.8;
+      html += `<div class="route-vault${open ? ' open' : ''}"><i class="pin vault">${ROUTE_ICONS.vault}</i><span><b>${ch.name}・章節金庫</b><small>${open ? '整章得手，金庫已打開' : '打完這一章的所有案件就能打開'}</small></span></div>`;
     }
   });
-  const H = y + 60;
-  // 路線：用曲線把關卡和寶箱串起來，走過的路是金色
-  let path = '';
-  for (let k = 1; k < pts.length; k++) {
-    const a = pts[k - 1], b = pts[k], my = (a.y + b.y) / 2;
-    const cls = a.state === 'done' && b.state !== 'locked' ? 'walked' : '';
-    path += `<path class="${cls}" d="M${a.x} ${a.y}C${a.x} ${my} ${b.x} ${my} ${b.x} ${b.y}"/>`;
-  }
-  map.style.height = `${H}px`;
-  map.innerHTML = `<svg class="route-path" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${path}</svg>${html}`;
+  const map = $('#route-map');
+  map.innerHTML = html;
+  // 走過的路：從頂端畫到目前這關的圖釘
+  const pin = map.querySelector('.case.current .pin') || (c.cleared ? [...map.querySelectorAll('.pin')].pop() : null);
+  const walked = $('#route-walked');
+  walked.style.height = pin ? `${pin.getBoundingClientRect().top - map.getBoundingClientRect().top + 7}px` : '0';
   // 小偷：跟商店預覽一樣，用離屏 renderer 畫好再貼上
   const tc = map.querySelector('.route-thief');
   if (tc) {
@@ -1277,42 +1266,15 @@ function renderRoute() {
   }
 }
 
-// 頂端的章節橫幅跟著捲動，換成目前看到的那一章
+// 標題下方顯示目前捲到哪一章
 function syncRouteBanner() {
   const sc = $('#route-scroll');
   let chi = 0;
   for (const el of $$('#route-map .route-chapter')) if (el.offsetTop <= sc.scrollTop + sc.clientHeight * 0.35) chi = Number(el.dataset.ch);
-  const c = loadCareer();
-  const ch = CHAPTERS[chi];
-  const got = Math.max(0, Math.min(c.cleared, ch.to + 1) - ch.from);
-  $('#route-banner-sub').textContent = `CHAPTER ${chi + 1} · ${got}/${ch.to - ch.from + 1}`;
-  $('#route-banner-title').textContent = ch.name;
-  $('#route-banner').dataset.ch = chi;
+  $('#route-chapter-now').textContent = `CHAPTER ${chi + 1} · ${CHAPTERS[chi].name}`;
 }
 $('#route-scroll').addEventListener('scroll', syncRouteBanner, { passive: true });
-
-function showStagePop(i) {
-  const c = loadCareer();
-  const st = STAGES[i];
-  const state = i < c.cleared ? 'done' : i === c.cleared ? 'current' : 'locked';
-  const checks = stageChecks(st, null, { demo: prefs.mode === 'demo' });
-  const foot = state === 'current'
-    ? '<button class="btn primary" data-action="briefing">潛入這關<span class="arrow"></span></button>'
-    : state === 'done' ? '<span class="pop-tag gold">已得手</span>' : '<span class="pop-tag">先打下前一關</span>';
-  const pop = $('#route-pop');
-  pop.className = `route-pop ${state}`;
-  pop.innerHTML = `<span class="mono dim">MISSION ${String(i + 1).padStart(2, '0')} · ${CHAPTERS[chapterOf(i)].name}</span>
-    <b>${st.name}</b><p>${st.desc}</p>
-    <ul>${checks.map(k => `<li class="${k.waived ? 'waived' : ''}">${k.label}${k.waived ? '<small>（示範模式不計）</small>' : ''}</li>`).join('')}</ul>
-    <div class="pop-foot"><span class="mono gold">過關 +${st.reward} 金幣</span>${foot}</div>`;
-  pop.hidden = false;
-}
-$('#route-map').addEventListener('click', e => {
-  const n = e.target.closest('[data-stage]');
-  if (!n) { $('#route-pop').hidden = true; return; }
-  sfx.ui();
-  showStagePop(Number(n.dataset.stage));
-});
+addEventListener('resize', () => { if (screen === 'route') renderRoute(); });
 
 // ── 關卡結果 ──
 function showStage(stage, s) {

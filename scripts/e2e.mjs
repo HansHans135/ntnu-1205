@@ -152,15 +152,13 @@ try {
   await sleep(900);
   check(await page.isVisible('#screen-route[data-active]'), '點等級卡打開行動路線');
   const route = await page.evaluate(() => ({
-    nodes: document.querySelectorAll('#route-map .node').length,
-    done: document.querySelectorAll('#route-map .node.done').length,
-    current: document.querySelector('#route-map .node.current')?.dataset.stage,
+    nodes: document.querySelectorAll('#route-map .case').length,
+    done: document.querySelectorAll('#route-map .case.done').length,
+    current: document.querySelector('#route-map .case.current')?.dataset.stage,
     scrollable: document.querySelector('#route-scroll').scrollHeight > document.querySelector('#route-scroll').clientHeight,
   }));
   check(route.nodes === 10 && route.done === 1 && route.current === '1' && route.scrollable, `路線地圖 10 關、第 1 關打過、目前在第 2 關、可以捲動（${JSON.stringify(route)}）`);
-  await page.click('#route-map .node.current');
-  await sleep(400);
-  check(await page.isVisible('#route-pop [data-action=briefing]'), '點目前關卡跳出說明卡和「潛入這關」');
+  check(await page.isVisible('#route-map .case.current [data-action=briefing]'), '目前這關的案件卡有「潛入這關」');
   await page.screenshot({ path: `${OUT}/07d-route.png` });
   await page.click('#screen-route [data-action=home]');
   await sleep(900);
