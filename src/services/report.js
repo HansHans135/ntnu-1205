@@ -5,6 +5,7 @@ import { SIGNAL_LABELS } from '../game/engine.js';
 export function reportPayload(s) {
   return {
     success: s.success,
+    busted: !!s.busted, // 比了 67 手勢被抓包，這場被強制結束
     mode: s.mode,
     goalSec: Math.round(s.goalSec),
     focusSec: Math.round(s.focusSec),
@@ -49,6 +50,9 @@ export function templateReport(p) {
     lines.push(p.caught === 0
       ? `行動代號「靜默」：零失誤。小偷在 ${mmss(p.elapsedSec)} 內摸進金庫，警衛到現在還以為今晚很平靜。`
       : `金庫到手，但過程不太優雅。警衛被驚動了 ${p.caught} 次，小偷每次都得退回暗處重新來過。`);
+  } else if (p.busted) {
+    lines.push(`行動代號「六七」：小偷在 ${mmss(p.elapsedSec)} 時對著監視器比了 67，警衛當場把他按在地上，一路押到刑場綁上十字架，鞭子聲整座城都聽得到。`);
+    lines.push(`走完 ${Math.round(p.focusSec / Math.max(1, p.goalSec) * 100)}% 的路線才破功，這不是失手，這是自首。`);
   } else {
     lines.push(`行動中止。小偷只走完 ${Math.round(p.focusSec / Math.max(1, p.goalSec) * 100)}% 的路線，就從通風口撤退了。`);
   }

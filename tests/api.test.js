@@ -28,6 +28,27 @@ test('sanitize 只留數字與白名單字串', () => {
   assert.deepEqual(s.distractSec, { phone: 13, appSwitch: 0, away: 0, noise: 0 });
 });
 
+test('67 被抓包：sanitize 只收布林值，成功的場次不會是被抓包；prompt 會以 67 為主軸', async () => {
+  assert.equal(sanitize({ busted: 'yes' }).busted, false);
+  assert.equal(sanitize({ busted: true, success: true }).busted, false);
+  assert.equal(sanitize({ busted: true }).busted, true);
+  process.env.OPENROUTER_API_KEY = 'test-key';
+  const orig = globalThis.fetch;
+  let sent;
+  globalThis.fetch = async (url, opts) => {
+    sent = JSON.parse(opts.body);
+    return new Response(JSON.stringify({ choices: [{ message: { content: '六七。' } }] }), { status: 200 });
+  };
+  try {
+    await handler(mockReq('POST', { busted: true, focusSec: 60, goalSec: 1500 }), mockRes());
+    assert.match(sent.messages[0].content, /比 67 手勢被抓包/);
+    assert.match(sent.messages[0].content, /刑場/);
+  } finally {
+    globalThis.fetch = orig;
+    delete process.env.OPENROUTER_API_KEY;
+  }
+});
+
 test('沒有 OPENROUTER_API_KEY 回 503，前端會改用模板', async () => {
   delete process.env.OPENROUTER_API_KEY;
   const res = mockRes();
