@@ -339,7 +339,7 @@ export function createRenderer(canvas) {
   // 腳用兩段式 IK：先決定腳掌落點（支撐期貼地往後滑、擺盪期抬起往前），再反推膝蓋。
   function drawFigure(x, y, o) {
     const { facing = 1, phase = 0, crouch = 0, kind = 'thief', rim = C.rimCold, rimDir = -1, alpha = 1, aimArm = null, breath = 0 } = o;
-    const look = o.look || {}; // 小偷外觀（商店）：hat、scarf、tail、accent
+    const look = o.look || {}; // 小偷外觀（商店）：hat、scarf、tail、cape、phones、halo、horns、accent（見 src/services/shop.js）
     const guard = kind === 'guard';
     const S = guard ? 1.1 : 0.94;
     const thigh = 36 * S, shin = 37 * S, torso = (guard ? 50 : 44) * S, upper = 25 * S, lower = 24 * S;
@@ -416,13 +416,34 @@ export function createRenderer(canvas) {
       // 後側手腳
       ctx.strokeStyle = ctx.fillStyle = col.back;
       if (!guard && look.tail) {
-        // 貓尾巴：從腰後翹起來，跟著時間擺動
+        // 貓尾巴（tail: true）／惡魔尾巴（tail: 'devil'，細一點、末端一個箭頭）：從腰後翹起來，跟著時間擺動
         const w = Math.sin((o.t || 0) * 3) * 6 * S;
-        ctx.lineWidth = 4 * S;
+        const devil = look.tail === 'devil';
+        ctx.lineWidth = (devil ? 2.4 : 4) * S;
         ctx.beginPath();
         ctx.moveTo(hip.x - 6 * S, hip.y - 4 * S);
         ctx.bezierCurveTo(hip.x - 26 * S, hip.y + 4 * S, hip.x - 34 * S, hip.y - 26 * S + w, hip.x - 22 * S, hip.y - 36 * S + w);
         ctx.stroke();
+        if (devil) {
+          const tx = hip.x - 22 * S, ty = hip.y - 36 * S + w;
+          ctx.fillStyle = col.accent || col.back;
+          ctx.beginPath();
+          ctx.moveTo(tx - 1 * S, ty + 1 * S); ctx.lineTo(tx - 6 * S, ty - 5 * S); ctx.lineTo(tx + 1 * S, ty - 10 * S); ctx.lineTo(tx + 5 * S, ty - 3 * S);
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = col.back;
+        }
+      }
+      if (!guard && look.cape) {
+        // 斗篷：從肩膀垂到膝蓋，下擺跟著時間飄（accent 色）
+        const w = Math.sin((o.t || 0) * 4 + phase) * 4 * S;
+        ctx.fillStyle = col.accent || col.back;
+        ctx.beginPath();
+        ctx.moveTo(sh.x + 4 * S, sh.y - 2 * S);
+        ctx.quadraticCurveTo(sh.x - 20 * S, sh.y + 8 * S, hip.x - 27 * S + w, hip.y + 30 * S);
+        ctx.lineTo(hip.x - 6 * S + w * 0.5, hip.y + 27 * S);
+        ctx.quadraticCurveTo(hip.x - 2 * S, hip.y, sh.x - 2 * S, sh.y + 2 * S);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = col.back;
       }
       leg(legs[1], 12 * S);
       limb(sh, arms[1].elbow, arms[1].hand, 8 * S, 7 * S);
@@ -491,12 +512,105 @@ export function createRenderer(canvas) {
         ctx.lineTo(head.x + 10 * S, cy);
         ctx.closePath(); ctx.fill();
         ctx.fillStyle = col.main;
+      } else if (look.hat === 'helmet') {
+        // 機車安全帽：半罩殼用 accent 色，前面一片帽簷，一條下巴帶
+        ctx.fillStyle = col.accent || col.main;
+        ctx.beginPath();
+        ctx.ellipse(head.x, head.y - 2 * S, 13 * S, 12.5 * S, 0, Math.PI * 1.02, Math.PI * 1.98);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = col.light || col.main; ctx.lineWidth = 1.4 * S;
+        ctx.beginPath(); ctx.ellipse(head.x, head.y - 2 * S, 9 * S, 9.5 * S, 0, Math.PI * 1.25, Math.PI * 1.75); ctx.stroke();
+        ctx.fillStyle = ctx.strokeStyle = col.main;
+        ctx.beginPath(); ctx.moveTo(head.x + 6 * S, head.y - 3 * S); ctx.lineTo(head.x + 17 * S, head.y - 1 * S); ctx.lineTo(head.x + 12 * S, head.y - 7 * S); ctx.closePath(); ctx.fill();
+        ctx.lineWidth = 1.5 * S;
+        ctx.beginPath(); ctx.moveTo(head.x - 7 * S, head.y - 1 * S); ctx.lineTo(head.x + 2 * S, head.y + 10 * S); ctx.stroke();
+      } else if (look.hat === 'santa') {
+        // 聖誕帽：帽身往後垂、跟著時間晃，白色毛邊和毛球
+        const sw = Math.sin((o.t || 0) * 4 + phase) * 2 * S;
+        ctx.fillStyle = col.accent || col.main;
+        ctx.beginPath();
+        ctx.moveTo(head.x + 11 * S, head.y - 6 * S);
+        ctx.quadraticCurveTo(head.x + 4 * S, head.y - 27 * S, head.x - 20 * S, head.y - 19 * S + sw);
+        ctx.quadraticCurveTo(head.x - 13 * S, head.y - 11 * S, head.x - 11 * S, head.y - 6 * S);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = col.light || col.main;
+        roundRect(head.x - 12 * S, head.y - 9 * S, 24 * S, 5 * S, 2.5 * S); ctx.fill();
+        ctx.beginPath(); ctx.arc(head.x - 21 * S, head.y - 19 * S + sw, 3.5 * S, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = col.main;
+      } else if (look.hat === 'cowboy') {
+        // 牛仔帽：兩端上翹的寬帽簷，帽頂中間凹一道，一圈 accent 色帽帶
+        ctx.beginPath(); ctx.ellipse(head.x, head.y - 7 * S, 20 * S, 3.2 * S, 0, 0, Math.PI * 2); ctx.fill();
+        for (const sx of [-1, 1]) {
+          ctx.beginPath();
+          ctx.moveTo(head.x + sx * 19 * S, head.y - 6 * S);
+          ctx.quadraticCurveTo(head.x + sx * 25 * S, head.y - 9 * S, head.x + sx * 23 * S, head.y - 14 * S);
+          ctx.lineTo(head.x + sx * 15 * S, head.y - 8 * S);
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.moveTo(head.x - 9 * S, head.y - 8 * S); ctx.lineTo(head.x - 8 * S, head.y - 21 * S);
+        ctx.quadraticCurveTo(head.x, head.y - 16 * S, head.x + 8 * S, head.y - 21 * S); ctx.lineTo(head.x + 9 * S, head.y - 8 * S);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = col.accent || col.main;
+        ctx.fillRect(head.x - 9 * S, head.y - 12 * S, 18 * S, 2.6 * S);
+        ctx.fillStyle = col.main;
+      } else if (look.hat === 'chef') {
+        // 廚師帽：白色高帽，上面鼓三團
+        ctx.fillStyle = col.light || col.main;
+        roundRect(head.x - 9 * S, head.y - 20 * S, 18 * S, 13 * S, 2 * S); ctx.fill();
+        for (const [dx, r] of [[-6, 6], [0, 7.5], [6, 6]]) { ctx.beginPath(); ctx.arc(head.x + dx * S, head.y - 22 * S, r * S, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = col.main;
+      } else if (look.hat === 'ninja') {
+        // 忍者頭帶：額頭綁一圈 accent 色的帶子，兩條帶尾往後飄
+        ctx.fillStyle = ctx.strokeStyle = col.accent || col.main;
+        ctx.save(); ctx.translate(head.x, head.y - 5 * S); ctx.rotate(-0.12); ctx.fillRect(-11 * S, -2.5 * S, 22 * S, 5 * S); ctx.restore();
+        const w = Math.sin((o.t || 0) * 7 + phase) * 3 * S;
+        ctx.lineWidth = 2.5 * S;
+        ctx.beginPath(); ctx.moveTo(head.x - 10 * S, head.y - 4 * S); ctx.quadraticCurveTo(head.x - 20 * S, head.y - 2 * S + w, head.x - 28 * S, head.y - 7 * S + w * 1.5); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(head.x - 10 * S, head.y - 3 * S); ctx.quadraticCurveTo(head.x - 19 * S, head.y + 3 * S - w, head.x - 26 * S, head.y + 1 * S - w * 1.2); ctx.stroke();
+        ctx.fillStyle = ctx.strokeStyle = col.main;
+      } else if (look.hat === 'detective') {
+        // 獵鹿帽：圓帽頂，前後各一片帽簷，頂上一個結
+        ctx.beginPath(); ctx.ellipse(head.x, head.y - 5 * S, 12 * S, 10 * S, 0, Math.PI, Math.PI * 2); ctx.fill();
+        for (const sx of [-1, 1]) {
+          ctx.beginPath(); ctx.moveTo(head.x + sx * 8 * S, head.y - 6 * S); ctx.lineTo(head.x + sx * 18 * S, head.y - 3 * S); ctx.lineTo(head.x + sx * 10 * S, head.y - 10 * S); ctx.closePath(); ctx.fill();
+        }
+        ctx.beginPath(); ctx.arc(head.x, head.y - 15.5 * S, 2.2 * S, 0, Math.PI * 2); ctx.fill();
+      } else if (look.hat === 'none') {
+        // 不戴帽子（天使、小惡魔）
       } else {
         // 毛帽與帽尾
         ctx.beginPath();
         ctx.ellipse(head.x - 1 * S, head.y - 4 * S, 11.5 * S, 10 * S, -0.25, Math.PI * 0.95, Math.PI * 2.05);
         ctx.fill();
         ctx.beginPath(); ctx.arc(head.x - 6 * S, head.y - 14 * S, 3.5 * S, 0, Math.PI * 2); ctx.fill();
+      }
+      if (!guard && look.phones) {
+        // 降噪耳機：貼著頭頂的頭帶，側面一個 accent 色耳罩
+        ctx.lineWidth = 2.6 * S;
+        ctx.beginPath(); ctx.arc(head.x - 1 * S, head.y - 1 * S, 13 * S, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+        ctx.fillStyle = col.accent || col.main;
+        roundRect(head.x - 9 * S, head.y - 5 * S, 8 * S, 11 * S, 3 * S); ctx.fill();
+        ctx.fillStyle = col.main;
+      }
+      if (!guard && look.halo) {
+        // 天使光環：浮在頭上、輕輕上下飄
+        const hy = head.y - 21 * S + Math.sin((o.t || 0) * 2) * 1.5 * S;
+        ctx.strokeStyle = col.accent || col.main; ctx.lineWidth = 2.2 * S;
+        ctx.beginPath(); ctx.ellipse(head.x - 1 * S, hy, 9 * S, 2.6 * S, -0.1, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = col.main;
+      }
+      if (!guard && look.horns) {
+        // 惡魔角：頭頂兩隻往前彎的小角（accent 色）
+        ctx.fillStyle = col.accent || col.main;
+        for (const ex of [-6, 5]) {
+          ctx.beginPath();
+          ctx.moveTo(head.x + (ex - 3) * S, head.y - 8 * S);
+          ctx.quadraticCurveTo(head.x + (ex - 1) * S, head.y - 18 * S, head.x + (ex + 5) * S, head.y - 20 * S);
+          ctx.quadraticCurveTo(head.x + (ex + 2) * S, head.y - 14 * S, head.x + (ex + 4) * S, head.y - 9 * S);
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.fillStyle = col.main;
       }
       if (!guard && look.scarf) {
         // 圍巾：繞脖子一圈，尾端往後飄
@@ -528,8 +642,8 @@ export function createRenderer(canvas) {
     ctx.save();
     ctx.globalAlpha = alpha;
     // 邊緣光：先畫一層亮色偏移，再蓋上本體
-    paint({ main: rim, back: rim, accent: rim }, rimDir * 1.6, -1.4);
-    paint({ main: o.bodyColor || C.body, back: o.backColor || '#020305', accent: look.accent }, 0, 0);
+    paint({ main: rim, back: rim, accent: rim, light: rim }, rimDir * 1.6, -1.4);
+    paint({ main: o.bodyColor || C.body, back: o.backColor || '#020305', accent: look.accent, light: '#ece6da' }, 0, 0);
     if (!guard) {
       // 眼罩縫裡的反光
       ctx.fillStyle = 'rgba(235,245,255,0.85)';

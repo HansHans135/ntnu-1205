@@ -244,6 +244,8 @@ try {
   await sleep(500);
   check(await page.isVisible('#screen-shop[data-active]'), '打開商店');
   await page.click('[data-buy=scarf]');
+  const skinTotal = Number((await page.textContent('#shop-skin-count')).split('/')[1]);
+  check(skinTotal >= 16 && (await page.$$eval('#shop-skins .shop-card canvas', els => els.length)) === skinTotal, `外觀頁列出全部 ${skinTotal} 套外觀`);
   await page.click('[data-shop-tab=maps]');
   await page.waitForFunction(() => document.querySelectorAll('#shop-maps img[src^="data:image"]').length === 6, null, { timeout: 15000 });
   await page.click('[data-buy=palace]');

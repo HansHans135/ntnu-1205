@@ -7,13 +7,26 @@ import { MAPS } from '../game/maps.js';
 export { MAPS };
 const KEY = 'focus-thief:shop';
 
-// 外觀：look 交給 render.js 畫在小偷身上（hat：帽子種類、scarf：圍巾、tail：尾巴、accent：圍巾／皇冠的顏色、rim：輪廓光顏色）
+// 外觀：look 交給 render.js 畫在小偷身上
+// hat：帽子種類（預設毛帽；tophat cat crown helmet santa cowboy chef ninja detective none）
+// scarf：圍巾、tail：尾巴（true 是貓尾巴、'devil' 是惡魔尾巴）、cape：斗篷、phones：耳機、halo：光環、horns：惡魔角
+// accent：圍巾／皇冠／安全帽／頭帶／斗篷／耳罩／光環／角的顏色、rim：輪廓光顏色
 export const SKINS = [
   { id: 'classic', name: '夜行者', desc: '經典毛帽，低調的開始。', price: 0, look: {} },
   { id: 'scarf', name: '紅圍巾', desc: '在風中飄動的紅圍巾，潛入也要有型。', price: 60, look: { scarf: true, accent: '#c8323c' } },
+  { id: 'rider', name: '機車騎士', desc: '安全帽戴好，騎車不要滑手機。', price: 100, look: { hat: 'helmet', accent: '#e8b830' } },
+  { id: 'santa', name: '聖誕怪盜', desc: '從煙囪進來的，不只聖誕老人。', price: 120, look: { hat: 'santa', accent: '#c8323c' } },
   { id: 'tophat', name: '紳士怪盜', desc: '高禮帽，偷東西也要講禮貌。', price: 150, look: { hat: 'tophat' } },
+  { id: 'cowboy', name: '西部牛仔', desc: '帽簷壓低，連警衛都看不清你的臉。', price: 150, look: { hat: 'cowboy', scarf: true, accent: '#b5432f' } },
+  { id: 'chef', name: '夜市大廚', desc: '偷的不是寶物，是阿嬤的滷肉秘方。', price: 160, look: { hat: 'chef' } },
+  { id: 'ninja', name: '忍者', desc: '頭帶在風中飄，腳步沒有聲音。', price: 180, look: { hat: 'ninja', accent: '#3d6fd8' } },
+  { id: 'focus', name: '降噪耳機', desc: '戴上耳機，世界只剩你和金庫。', price: 200, look: { phones: true, accent: '#1fd18a' } },
   { id: 'cat', name: '貓耳怪盜', desc: '貓耳加長尾巴，腳步更輕。', price: 250, look: { hat: 'cat', tail: true } },
+  { id: 'detective', name: '名偵探', desc: '最好的偽裝，就是扮成來抓你的人。', price: 300, look: { hat: 'detective', cape: true, accent: '#7a5a3a' } },
+  { id: 'cape', name: '夜行斗篷', desc: '斗篷一甩，消失在夜色裡。', price: 350, look: { cape: true, accent: '#6b2bd1', rim: 'rgba(190,140,255,0.95)' } },
   { id: 'neon', name: '霓虹駭客', desc: '綠色霓虹輪廓光配螢光圍巾，賽博風格。', price: 400, look: { scarf: true, accent: '#1fd18a', rim: 'rgba(90,255,170,0.95)' } },
+  { id: 'devil', name: '小惡魔', desc: '惡魔角加尖尾巴，專門偷走你的拖延症。', price: 450, look: { hat: 'none', horns: true, tail: 'devil', accent: '#d8323c', rim: 'rgba(255,110,110,0.95)' } },
+  { id: 'angel', name: '天使', desc: '頭上有光環，警衛以為看到神蹟。', price: 500, look: { hat: 'none', halo: true, accent: '#ffe08a', rim: 'rgba(255,240,200,0.95)' } },
   { id: 'gold', name: '黃金大盜', desc: '金色輪廓光加皇冠，傳說級的排場。', price: 800, look: { hat: 'crown', accent: '#d9a441', rim: 'rgba(255,205,110,0.95)' } },
 ];
 

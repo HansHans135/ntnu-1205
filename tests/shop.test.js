@@ -121,3 +121,21 @@ test('替身玩偶：第一次被抓不退進度、不算被抓，第二次照�
   assert.equal(e.state.caught, 1);
   assert.ok(e.state.focusSec < 110);
 });
+
+test('外觀：look 只用 render.js 認得的欄位和帽子，照價格排序，買了直接換上', () => {
+  const KEYS = ['hat', 'scarf', 'tail', 'cape', 'phones', 'halo', 'horns', 'accent', 'rim'];
+  const HATS = [undefined, 'tophat', 'cat', 'crown', 'helmet', 'santa', 'cowboy', 'chef', 'ninja', 'detective', 'none'];
+  for (const k of SKINS) {
+    for (const key of Object.keys(k.look)) assert.ok(KEYS.includes(key), `${k.id}.${key}`);
+    assert.ok(HATS.includes(k.look.hat), `${k.id} 的帽子 ${k.look.hat}`);
+    assert.ok([undefined, true, 'devil'].includes(k.look.tail), k.id);
+    assert.ok(k.name && k.desc, k.id);
+  }
+  assert.equal(SKINS.length, 16);
+  for (let i = 1; i < SKINS.length; i++) assert.ok(SKINS[i].price >= SKINS[i - 1].price, `${SKINS[i].id} 價格要照順序`);
+  const r = buy(normalize(null), 1000, 'santa');
+  assert.equal(r.ok, true);
+  assert.equal(r.shop.equipped, 'santa');
+  assert.equal(skinLook('santa').hat, 'santa');
+  assert.equal(skinLook('devil').tail, 'devil');
+});
