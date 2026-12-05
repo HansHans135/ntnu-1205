@@ -160,11 +160,36 @@ try {
   await page.click('#screen-archive [data-action=home]');
   await sleep(900);
 
-  // 撤退流程
+  // 金幣商店：買外觀、地圖、道具（先塞 1000 金幣進戰績）
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('focus-thief:v1') || '{}');
+    localStorage.setItem('focus-thief:v1', JSON.stringify({ ...s, coins: (s.coins || 0) + 1000 }));
+  });
+  await page.click('[data-action=shop]');
+  await sleep(500);
+  check(await page.isVisible('#screen-shop[data-active]'), '打開商店');
+  await page.click('[data-buy=scarf]');
+  await page.click('[data-shop-tab=maps]');
+  await page.waitForFunction(() => document.querySelectorAll('#shop-maps img[src^="data:image"]').length === 6, null, { timeout: 15000 });
+  await page.click('[data-buy=palace]');
+  await page.click('[data-shop-tab=items]');
+  await page.click('[data-buy=lockpick]');
+  await sleep(300);
+  const shop = await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:shop')));
+  check(shop.equipped === 'scarf' && shop.map === 'palace' && shop.bag.lockpick === 1 && shop.spent === 300, `商店買外觀、地圖、道具（花 ${shop.spent} 金幣）`);
+  await page.screenshot({ path: `${OUT}/08c-shop.png` });
+  await page.click('[data-shop-tab=maps]');
+  await page.click('[data-equip=museum]');
+  check((await page.evaluate(() => JSON.parse(localStorage.getItem('focus-thief:shop')).map)) === 'museum', '地圖可以換回美術館');
+  await page.click('#screen-shop [data-action=home]');
+  await sleep(900);
+
+  // 撤退流程（順便確認商店買的開鎖器有帶進這場）
   await page.click('[data-action=briefing]');
   await sleep(700);
   await page.click('[data-action=start]');
   await sleep(1500);
+  check(await page.evaluate(() => window.__ft.engine.state.bonusLockpicks) === 1, '商店買的開鎖器帶進下一場');
   await page.click('[data-action=abort]');
   await page.waitForSelector('#screen-result[data-active]', { timeout: 8000 });
   check((await page.textContent('#res-title')) === '行動中止', '撤退後顯示行動中止');

@@ -30,7 +30,8 @@ export const SIGNAL_LABELS = {
   noise: '噪音',
 };
 
-export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random = Math.random }) {
+// perks：商店道具帶進這場的加成，{ lockpicks: 開局開鎖器數, decoys: 替身玩偶數 }
+export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random = Math.random, perks = {} }) {
   const s = {
     mode,
     goalSec,
@@ -39,8 +40,11 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
     elapsedSec: 0,
     suspicion: 0,
     caught: 0,
-    lockpicks: 0,
+    lockpicks: perks.lockpicks || 0,
     lockpicksUsed: 0,
+    bonusLockpicks: perks.lockpicks || 0, // 商店帶進來的開鎖器（結算顯示用）
+    decoys: perks.decoys || 0,            // 替身玩偶：被抓時代替小偷，不退進度、不算被抓
+    decoysUsed: 0,
     commits: 0,
     guards: 1,
     maxGuards: 1,
@@ -138,6 +142,16 @@ export function createEngine({ goalSec, mode = 'demo', now = Date.now(), random 
   }
 
   function catchThief() {
+    if (s.decoys > 0) {
+      // 警衛抓到的是替身玩偶：警報照響，但進度不退、不算被抓
+      s.decoys -= 1;
+      s.decoysUsed += 1;
+      s.suspicion = 60;
+      s.phase = 'alarm';
+      s.alarmLeft = ALARM_SECONDS;
+      emit('caught', { lost: 0, decoy: true });
+      return;
+    }
     const penalty = Math.min(s.goalSec * 0.1, 60);
     const lost = Math.min(s.focusSec, penalty);
     s.focusSec -= lost;

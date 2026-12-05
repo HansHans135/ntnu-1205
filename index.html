@@ -30,6 +30,7 @@
         <div class="actions">
           <button class="btn primary" data-action="briefing">開始行動<span class="arrow"></span></button>
           <button class="btn ghost archive-btn" data-action="archive"><svg viewBox="0 0 24 24"><path d="M4 5h16v4H4zM5 9v10h14V9M10 13h4"/></svg>檔案室<span class="mono dim" id="archive-count"></span></button>
+          <button class="btn ghost archive-btn" data-action="shop"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2zM9 8V6a3 3 0 0 1 6 0v2"/></svg>商店<span class="mono dim" id="shop-balance"></span></button>
           <button class="btn ghost qr-btn" data-action="qr"><svg viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 14h2M14 18h2v2M18 18h2v2h-2"/></svg>手機掃碼</button>
         </div>
       </div>
@@ -133,6 +134,35 @@
           <div data-panel="posters">
             <div class="poster-grid" id="poster-grid"></div>
             <p class="empty" id="poster-empty">還沒有通緝令。用鏡頭模式並開啟「AI 通緝令」，行動結束時就會收進這裡。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 金幣商店：外觀與道具 -->
+    <section class="screen" id="screen-shop">
+      <div class="archive shop">
+        <header class="dossier-head">
+          <div>
+            <span class="mono dim">BLACK MARKET</span>
+            <h2>黑市商店</h2>
+          </div>
+          <div class="shop-head-right">
+            <div class="coins" title="可用金幣"><span class="coin"></span><b class="mono" id="shop-coins">0</b></div>
+            <button class="icon-btn" data-action="home" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          </div>
+        </header>
+        <div class="tabs" role="tablist">
+          <button role="tab" data-shop-tab="skins">外觀<b class="mono" id="shop-skin-count"></b></button>
+          <button role="tab" data-shop-tab="maps">地圖<b class="mono" id="shop-map-count"></b></button>
+          <button role="tab" data-shop-tab="items">道具<b class="mono" id="shop-bag-count"></b></button>
+        </div>
+        <div class="archive-body">
+          <div class="shop-grid" id="shop-skins" data-shop-panel="skins"></div>
+          <div class="shop-grid maps" id="shop-maps" data-shop-panel="maps"></div>
+          <div data-shop-panel="items">
+            <div class="shop-grid items" id="shop-items"></div>
+            <p class="empty">道具會在下一場行動開始時自動帶上，每種一次用一個。</p>
           </div>
         </div>
       </div>

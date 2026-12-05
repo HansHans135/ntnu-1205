@@ -418,6 +418,28 @@ kbd { font-family: var(--mono); font-size: 10px; padding: 2px 5px; border: 1px s
 .poster-card span { font-family: var(--mono); font-size: 10px; letter-spacing: 0.08em; color: var(--dim); }
 .poster-card.arrest b { color: #e98a93; }
 .empty { font-size: 13px; line-height: 1.8; color: var(--dim); padding: 24px 0; }
+
+/* ── 商店 ── */
+#screen-shop { background: rgba(5, 7, 13, 0.72); }
+.shop-head-right { display: flex; align-items: center; gap: 18px; }
+.shop-head-right .coins b { font-size: 20px; }
+.archive-body [data-shop-panel][hidden] { display: none; }
+.shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.shop-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--ink); }
+.shop-card canvas { width: 100%; aspect-ratio: 12 / 13; display: block; background: radial-gradient(circle at 50% 80%, rgba(143, 182, 232, 0.08), transparent 70%); }
+.shop-grid.maps { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.shop-card .map-thumb { width: 100%; aspect-ratio: 8 / 5; object-fit: cover; display: block; background: #05070d; border: 1px solid var(--line); }
+.shop-card .map-thumb:not([src]) { visibility: hidden; }
+.shop-card .item-icon { height: 96px; display: grid; place-items: center; color: var(--amber); }
+.shop-card .item-icon svg { width: 52px; height: 52px; stroke-width: 1.2; }
+.shop-card b { font-size: 15px; letter-spacing: 0.08em; }
+.shop-card p { font-size: 12px; line-height: 1.6; color: var(--dim); flex: 1; }
+.shop-card .owned-count { font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; color: var(--amber); }
+.shop-card .btn { height: 40px; padding: 0 14px; justify-content: center; font-size: 13px; letter-spacing: 0.14em; gap: 8px; }
+.shop-card .btn .coin { width: 12px; height: 12px; }
+.shop-card .btn:disabled { opacity: 0.45; cursor: default; }
+.shop-card.equipped { box-shadow: inset 0 0 0 1px var(--amber); }
+.shop-card.equipped .btn { color: var(--amber); border-color: var(--amber); opacity: 1; }
 .empty[hidden] { display: none; }
 
 /* ── 窄螢幕 ── */

@@ -6,6 +6,8 @@ import { createCameraSensor } from './sensors/camera.js';
 import { createMicSensor } from './sensors/mic.js';
 import { createPhoneSensor } from './sensors/phone.js';
 import { loadStats, recordSession, currentStreak } from './services/storage.js';
+import { SKINS, ITEMS, loadShop, saveShop, balance, buy, equip, takeLoadout, skinLook } from './services/shop.js';
+import { MAPS, mapTheme } from './game/maps.js';
 import { reportPayload, fetchReport } from './services/report.js';
 import { startCommitWatcher } from './services/github.js';
 import { fetchWanted, posterContext, stampArrest } from './services/wanted.js';
@@ -42,6 +44,8 @@ const renderer = createRenderer(canvas);
 renderer.resize();
 addEventListener('resize', () => renderer.resize());
 renderer.onLightning(() => sfx.thunder());
+renderer.setSkin(skinLook(loadShop().equipped));
+renderer.setMap(mapTheme(loadShop().map));
 
 function loadPrefs() {
   const def = { mode: isTouch ? 'phone' : 'camera', minutes: 25, repo: '', mic: true, wanted: true, muted: false };
@@ -59,6 +63,7 @@ function show(name) {
 
 function refreshTitleStats() {
   const s = loadStats();
+  $('#shop-balance').textContent = balance(s.coins, loadShop()).toLocaleString();
   $('[data-stat=coins]').textContent = s.coins.toLocaleString();
   $('[data-stat=streak]').textContent = `${currentStreak(s)} 天`;
   $('[data-stat=heists]').textContent = s.heists;
@@ -204,7 +209,10 @@ async function waitFaceDown(ph, granted, token) {
 
 // ── 開始行動 ──
 function begin(mode) {
-  engine = createEngine({ goalSec: prefs.minutes * 60, mode });
+  // 商店道具：背包裡每種自動帶一個進這場
+  const loadout = takeLoadout(loadShop());
+  saveShop(loadout.shop);
+  engine = createEngine({ goalSec: prefs.minutes * 60, mode, perks: loadout.perks });
   renderer.reset();
   result = null;
   poster = null;
@@ -212,7 +220,7 @@ function begin(mode) {
   engine.on(onEngineEvent);
   show('game');
   setupHud(mode);
-  subtitle('行動開始', '保持專注，小偷就會前進。');
+  subtitle('行動開始', loadout.used.length ? `帶上了${loadout.used.join('、')}。保持專注，小偷就會前進。` : '保持專注，小偷就會前進。');
   if (prefs.repo || mode !== 'demo') {
     stopCommits = startCommitWatcher({
       repo: prefs.repo,
@@ -379,7 +387,8 @@ function onEngineEvent(type, data) {
       sfx.alarm();
       renderer.caught();
       navigator.vibrate?.([200, 80, 200]);
-      subtitle('被發現了', `警報響起，進度退回 ${fmt(Math.round(data.lost))}`, 'danger');
+      if (data.decoy) subtitle('替身玩偶擋下了', '警衛抓到的是玩偶，進度沒有退回。', 'warn');
+      else subtitle('被發現了', `警報響起，進度退回 ${fmt(Math.round(data.lost))}`, 'danger');
       break;
     case 'alarm-end':
       subtitle('警報解除', '再試一次，這次別再分心。');
@@ -754,6 +763,111 @@ async function removeViewing() {
   renderPosters(await listPosters());
 }
 
+// ── 金幣商店：外觀與道具 ──
+let shopTab = 'skins';
+// 卡片上的外觀預覽：共用一個離屏 renderer 畫好再貼到各卡片的 canvas
+const iconCanvas = document.createElement('canvas');
+iconCanvas.width = 240;
+iconCanvas.height = 260;
+const iconRenderer = createRenderer(iconCanvas);
+const ITEM_ICONS = {
+  lockpick: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><circle cx="9" cy="16" r="5"/><path d="M14 16h14M23 16v4M27 16v3"/></svg>',
+  decoy: '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor"><circle cx="16" cy="8" r="4"/><path d="M16 12v10M10 15l6 2 6-2M12 29l4-7 4 7M7 6l2 2M25 6l-2 2"/></svg>',
+};
+const coinPrice = price => `<span class="coin"></span>${price}`;
+
+function openShop(tab = shopTab) {
+  shopTab = tab;
+  $('#qr-panel').classList.remove('open');
+  show('shop');
+  for (const b of $$('[data-shop-tab]')) b.setAttribute('aria-selected', String(b.dataset.shopTab === tab));
+  for (const el of $$('[data-shop-panel]')) el.hidden = el.dataset.shopPanel !== tab;
+  renderShop();
+}
+
+function renderShop() {
+  const shop = loadShop();
+  const money = balance(loadStats().coins, shop);
+  $('#shop-coins').textContent = money.toLocaleString();
+  $('#shop-skin-count').textContent = `${SKINS.filter(k => shop.owned.includes(k.id)).length}/${SKINS.length}`;
+  $('#shop-map-count').textContent = `${MAPS.filter(m => shop.owned.includes(m.id)).length}/${MAPS.length}`;
+  $('#shop-bag-count').textContent = String(Object.values(shop.bag).reduce((a, b) => a + b, 0));
+
+  $('#shop-skins').innerHTML = SKINS.map(k => {
+    const owned = shop.owned.includes(k.id), on = shop.equipped === k.id;
+    const btn = on ? '<button class="btn" disabled>使用中</button>'
+      : owned ? `<button class="btn" data-equip="${k.id}">換上</button>`
+      : `<button class="btn" data-buy="${k.id}" ${money < k.price ? 'disabled title="金幣不足"' : ''}>${coinPrice(k.price)}</button>`;
+    return `<div class="shop-card ${on ? 'equipped' : ''}"><canvas data-skin="${k.id}"></canvas><b>${k.name}</b><p>${k.desc}</p>${btn}</div>`;
+  }).join('');
+  for (const c of $$('#shop-skins canvas')) {
+    iconRenderer.portrait(skinLook(c.dataset.skin), 1.3, 0.6);
+    const d = Math.min(window.devicePixelRatio || 1, 2);
+    c.width = Math.round(c.clientWidth * d) || 240;
+    c.height = Math.round(c.clientHeight * d) || 260;
+    c.getContext('2d').drawImage(iconCanvas, 0, 0, c.width, c.height);
+  }
+
+  $('#shop-maps').innerHTML = MAPS.map(m => {
+    const owned = shop.owned.includes(m.id), on = shop.map === m.id;
+    const btn = on ? '<button class="btn" disabled>使用中</button>'
+      : owned ? `<button class="btn" data-equip="${m.id}">換上</button>`
+      : `<button class="btn" data-buy="${m.id}" ${money < m.price ? 'disabled title="金幣不足"' : ''}>${coinPrice(m.price)}</button>`;
+    const src = mapThumbs.get(m.id);
+    return `<div class="shop-card ${on ? 'equipped' : ''}"><img class="map-thumb" data-map="${m.id}" alt="" ${src ? `src="${src}"` : ''} /><b>${m.name}</b><p>${m.desc}</p>${btn}</div>`;
+  }).join('');
+  queueMapThumbs();
+
+  $('#shop-items').innerHTML = ITEMS.map(it => `
+    <div class="shop-card"><div class="item-icon">${ITEM_ICONS[it.id] || ''}</div><b>${it.name}</b><p>${it.desc}</p>
+      <span class="owned-count">持有 ×${shop.bag[it.id] || 0}</span>
+      <button class="btn" data-buy="${it.id}" ${money < it.price ? 'disabled title="金幣不足"' : ''}>${coinPrice(it.price)}</button></div>`).join('');
+}
+
+// 地圖卡片的預覽圖：用一個藏在畫面外的 renderer 實際畫一張。商店打開時一張一張在背景產生，之後沿用
+const mapThumbs = new Map();
+let thumb = null;
+function queueMapThumbs() {
+  const id = MAPS.map(m => m.id).find(k => !mapThumbs.has(k));
+  if (!id) return;
+  setTimeout(() => {
+    if (screen !== 'shop' || mapThumbs.has(id)) return;
+    if (!thumb) {
+      const c = document.createElement('canvas');
+      c.style.cssText = 'position:fixed;left:-10000px;top:0;width:400px;height:250px;pointer-events:none';
+      document.body.append(c);
+      thumb = { c, r: createRenderer(c) };
+      thumb.r.resize();
+    }
+    thumb.r.setMap(mapTheme(id));
+    thumb.r.reset();
+    for (let i = 0; i < 16; i++) thumb.r.frame(0.1, { mode: 'game', progress: 0.06, suspicion: 0, phase: 'sneak', guards: 1 });
+    mapThumbs.set(id, thumb.c.toDataURL('image/jpeg', 0.82));
+    const img = $(`#shop-maps img[data-map="${id}"]`);
+    if (img) img.src = mapThumbs.get(id);
+    queueMapThumbs();
+  }, 30);
+}
+
+function shopBuy(id) {
+  const r = buy(loadShop(), loadStats().coins, id);
+  if (!r.ok) return;
+  saveShop(r.shop);
+  sfx.commit();
+  renderer.setSkin(skinLook(r.shop.equipped));
+  renderer.setMap(mapTheme(r.shop.map));
+  renderShop();
+  refreshTitleStats();
+}
+
+function shopEquip(id) {
+  const shop = equip(loadShop(), id);
+  saveShop(shop);
+  renderer.setSkin(skinLook(shop.equipped));
+  renderer.setMap(mapTheme(shop.map));
+  renderShop();
+}
+
 function showResult(success) {
   const s = engine.state;
   show('result');
@@ -763,7 +877,7 @@ function showResult(success) {
   title.classList.toggle('success', success);
   $('#res-focus').textContent = fmt(s.focusSec);
   $('#res-caught').textContent = s.caught;
-  $('#res-picks').textContent = `${s.lockpicksUsed}/${s.commits}`;
+  $('#res-picks').textContent = `${s.lockpicksUsed}/${s.commits + s.bonusLockpicks}`;
   $('#res-coins').textContent = `+${s.coins}`;
   $('#res-streak').textContent = [
     result.lock ? `金庫密碼鎖 +${result.lock.bonus} 金幣${result.lock.perfect ? '（完美）' : ''}` : '',
@@ -852,6 +966,7 @@ function toggleQr() {
 const actions = {
   briefing: () => { music.start(); $('#qr-panel').classList.remove('open'); syncBriefing(); show('briefing'); },
   archive: () => openArchive(),
+  shop: () => openShop(),
   home: goHome,
   start: () => startHeist(),
   abort: () => engine?.abort(),
@@ -879,6 +994,13 @@ document.addEventListener('click', e => {
 });
 
 $$('[data-tab]').forEach(b => b.addEventListener('click', () => { sfx.ui(); openArchive(b.dataset.tab); }));
+$$('[data-shop-tab]').forEach(b => b.addEventListener('click', () => { sfx.ui(); openShop(b.dataset.shopTab); }));
+$('#screen-shop').addEventListener('click', e => {
+  const b = e.target.closest('[data-buy], [data-equip]');
+  if (!b || b.disabled) return;
+  if (b.dataset.buy) shopBuy(b.dataset.buy);
+  else shopEquip(b.dataset.equip);
+});
 $('#vault-game').addEventListener('pointerdown', e => { e.preventDefault(); pressVault(); });
 
 // 示範模式：按鈕點一下切換，鍵盤按住生效
@@ -899,7 +1021,7 @@ addEventListener('keydown', e => {
     if (k === 'l') engine.useLockpick();
     if (k === 'c' && engine.state.mode === 'demo') engine.addCommits(1);
   }
-  if (k === 'escape' && (screen === 'briefing' || screen === 'archive')) goHome();
+  if (k === 'escape' && (screen === 'briefing' || screen === 'archive' || screen === 'shop')) goHome();
   if (k === 'escape' && !$('#poster-view').hidden) $('#poster-view').hidden = true;
 });
 addEventListener('keyup', e => {
