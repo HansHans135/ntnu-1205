@@ -17,3 +17,7 @@ Thumbs.db
 desktop.ini
 *.log
 .idea/
+
+# ── MediaPipe wasm（從 node_modules 自動複製）──
+public/mediapipe/
+test-results/
