@@ -7,7 +7,7 @@ import { createPhoneSensor } from './sensors/phone.js';
 import { loadStats, recordSession, currentStreak } from './services/storage.js';
 import { reportPayload, fetchReport } from './services/report.js';
 import { startCommitWatcher } from './services/github.js';
-import { fetchWanted, posterContext } from './services/wanted.js';
+import { fetchWanted, posterContext, stampArrest } from './services/wanted.js';
 import QRCode from 'qrcode';
 
 const $ = sel => document.querySelector(sel);
@@ -265,12 +265,10 @@ function logicTick() {
   checkWanted();
 }
 
-// 剩一分鐘時先做通緝令，結算時就已經好了；目標不到一分鐘就在 80% 時做
+// 一截到專注截圖就馬上做通緝令（海報上的數字用當下的），結算時就不用乾等圖片模型
 function checkWanted() {
-  const s = engine.state;
-  if (!snaps?.focus || poster || s.finished) return;
-  const due = s.goalSec > 60 ? s.goalSec - s.focusSec <= 60 : s.focusSec >= s.goalSec * 0.8;
-  if (due) makePoster('wanted');
+  if (!snaps?.focus || poster || engine.state.finished) return;
+  makePoster('wanted');
 }
 
 function makePoster(kind) {
@@ -279,13 +277,26 @@ function makePoster(kind) {
   const p = { kind, status: 'pending', result: null };
   poster = p;
   const context = posterContext(currentStreak(loadStats()));
-  fetchWanted({ kind, stats, focusImage: snaps.focus, upImage: snaps.up, context }).then(r => {
-    if (poster !== p) return;
+  finishPoster(p, fetchWanted({ kind, stats, focusImage: snaps.focus, upImage: snaps.up, context }));
+}
+
+function finishPoster(p, job) {
+  p.job = job;
+  job.then(r => {
+    if (poster !== p || p.job !== job) return;
     p.status = 'done';
     p.result = r;
     syncPoster();
   });
   syncPoster();
+}
+
+// 撤退：不重新生成，直接在已經做好（或做好之後）的通緝令蓋上「落網」章
+function arrestPoster() {
+  const p = poster;
+  p.kind = 'arrest';
+  p.status = 'pending';
+  finishPoster(p, p.job.then(async r => ({ ...r, image: await stampArrest(r.image) })));
 }
 
 const POSTER_LABEL = { wanted: '通緝令', arrest: '逮捕通知單' };
@@ -452,10 +463,10 @@ async function endHeist(success) {
   stopCommits = null;
   stopSensors();
   const s = engine.state;
-  // 失敗就改做逮捕通知單（剩一分鐘時做好的通緝令不用了）；成功但還沒做（例如中途沒拍到）就現在補做
+  // 失敗就在開局做好的通緝令蓋「落網」章；還沒做（例如剛好在這一刻才截到圖）就現在補做
   if (snaps?.focus && screen === 'game') {
-    if (!success) makePoster('arrest');
-    else if (!poster) makePoster('wanted');
+    if (!poster) makePoster(success ? 'wanted' : 'arrest');
+    else if (!success) arrestPoster();
   }
   const { streakUp, stats } = recordSession({ ...s });
   result = { payload: reportPayload(s), streakUp, stats };

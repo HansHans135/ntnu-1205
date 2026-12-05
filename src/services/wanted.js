@@ -39,6 +39,34 @@ export async function fetchWanted({ kind = 'wanted', stats, focusImage, upImage,
   }
 }
 
+// 撤退時在已經做好的通緝令上蓋紅色「落網」章，不用再等圖片模型；失敗就原圖照用
+export async function stampArrest(src) {
+  try {
+    const img = await loadImage(src);
+    const c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const k = c.width / 1080;
+    await document.fonts?.ready;
+    g.translate(c.width / 2, c.height * 0.42);
+    g.rotate(-0.22);
+    g.strokeStyle = g.fillStyle = 'rgba(178,24,32,0.85)';
+    g.lineWidth = 14 * k;
+    g.strokeRect(-270 * k, -115 * k, 540 * k, 230 * k);
+    g.lineWidth = 5 * k;
+    g.strokeRect(-246 * k, -91 * k, 492 * k, 182 * k);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `900 ${170 * k}px "Noto Serif TC", "Songti TC", serif`;
+    g.fillText('落網', 0, 6 * k);
+    return c.toDataURL('image/jpeg', 0.9);
+  } catch {
+    return src;
+  }
+}
+
 const loadImage = src => new Promise((resolve, reject) => {
   const img = new Image();
   img.onload = () => resolve(img);
