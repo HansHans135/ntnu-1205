@@ -114,7 +114,7 @@ async function startHeist() {
 
   try {
     if (mode === 'camera') {
-      const cam = createCameraSensor();
+      const cam = createCameraSensor({ snapshots: prefs.wanted });
       prep({ title: '啟動監視系統', text: '請允許使用鏡頭。畫面只在這台裝置上分析。' });
       await cam.start(msg => { if (msg && token === prepToken) $('#prep-text').textContent = msg; });
       sensors.camera = cam;
@@ -229,6 +229,7 @@ function setupHud(mode) {
   $('#hud-goal').textContent = `/ ${fmt(prefs.minutes * 60)}`;
   const meter = $('#hud-meter');
   meter.innerHTML = '<i></i>'.repeat(20);
+  hudCache.clear();
   updateHud();
 }
 
@@ -276,6 +277,7 @@ function makePoster(kind) {
   const stats = { ...reportPayload(s), coins: s.finished ? s.coins : computeCoins({ ...s, success: false }) };
   const p = { kind, status: 'pending', result: null };
   poster = p;
+  if (sensors.camera) sensors.camera.snapping = false; // 通緝令已經在做，不用再截圖、跑臉部模型
   const context = posterContext(currentStreak(loadStats()));
   finishPoster(p, fetchWanted({ kind, stats, focusImage: snaps.focus, upImage: snaps.up, context }));
 }
@@ -389,57 +391,75 @@ const fmt = sec => {
   return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 };
 
+// HUD 每一幀都會跑，但只有值真的變了才寫進 DOM，避免每幀觸發樣式重算
+const hudCache = new Map();
+function put(sel, prop, value) {
+  const key = `${sel}|${prop}`;
+  if (hudCache.get(key) === value) return;
+  hudCache.set(key, value);
+  const el = $(sel);
+  if (prop === 'text') el.textContent = value;
+  else if (prop === 'class') el.className = value;
+  else if (prop === 'disabled') el.disabled = value;
+  else el.style.setProperty(prop, value);
+}
+
 function updateHud() {
   const s = engine.state;
-  $('#hud-time').textContent = fmt(s.focusSec);
-  $('#hud-route').style.width = `${(s.focusSec / s.goalSec) * 100}%`;
-  const susp = Math.round(s.suspicion);
-  $('#hud-susp').textContent = susp;
+  put('#hud-time', 'text', fmt(s.focusSec));
+  put('#hud-route', 'width', `${((s.focusSec / s.goalSec) * 100).toFixed(1)}%`);
+  put('#hud-susp', 'text', String(Math.round(s.suspicion)));
   const lit = Math.round(s.suspicion / 5);
-  $$('#hud-meter i').forEach((el, i) => {
-    el.className = i < lit ? `on ${i >= 13 ? 'hot' : i >= 8 ? 'warn' : ''}` : '';
-  });
+  if (hudCache.get('meter') !== lit) {
+    hudCache.set('meter', lit);
+    $$('#hud-meter i').forEach((el, i) => {
+      el.className = i < lit ? `on ${i >= 13 ? 'hot' : i >= 8 ? 'warn' : ''}` : '';
+    });
+  }
   const tone = s.phase === 'alarm' ? 'hot' : s.phase === 'hide' ? 'warn' : '';
-  $('.hud-alert').className = `hud-alert ${tone}`;
-  const st = $('#hud-status');
-  st.className = `status ${tone}`;
-  st.textContent = s.phase === 'alarm' ? '警報' : s.phase === 'hide' ? '躲藏中' : s.distracted ? '停止前進' : '潛行中';
-  $('#hud-picks').textContent = s.lockpicks;
-  $('#hud-guards').textContent = `警衛 ×${s.guards}`;
-  $('[data-action=lockpick]').disabled = s.lockpicks <= 0 || s.phase === 'alarm';
-  $('#hud-coins').textContent = computeCoins({ focusSec: s.focusSec, success: false, commits: s.commits, caught: s.caught });
+  put('.hud-alert', 'class', `hud-alert ${tone}`);
+  put('#hud-status', 'class', `status ${tone}`);
+  put('#hud-status', 'text', s.phase === 'alarm' ? '警報' : s.phase === 'hide' ? '躲藏中' : s.distracted ? '停止前進' : '潛行中');
+  put('#hud-picks', 'text', String(s.lockpicks));
+  put('#hud-guards', 'text', `警衛 ×${s.guards}`);
+  put('[data-action=lockpick]', 'disabled', s.lockpicks <= 0 || s.phase === 'alarm');
+  put('#hud-coins', 'text', String(computeCoins({ focusSec: s.focusSec, success: false, commits: s.commits, caught: s.caught })));
 
   // 目前生效中的分心
   const chips = s.active.map(k => `<span>${SIGNAL_LABELS[k]}</span>`);
   if (s.awaySec > 0 && !s.active.includes('away')) chips.push(`<span class="grace">離開座位 ${Math.ceil(6 - s.awaySec)}</span>`);
-  const box = $('#distract');
   const html = chips.join('');
-  if (box.innerHTML !== html) box.innerHTML = html;
+  if (hudCache.get('distract') !== html) {
+    hudCache.set('distract', html);
+    $('#distract').innerHTML = html;
+  }
 
   for (const b of $$('.demo-pad [data-signal]')) b.classList.toggle('on', !!demoSignals[b.dataset.signal]);
   if (sensors.mic) {
-    const i = $('#mic-meter i');
-    i.style.width = `${sensors.mic.level * 100}%`;
-    i.classList.toggle('loud', sensors.mic.signals.noise);
+    put('#mic-meter i', 'width', `${Math.round(sensors.mic.level * 100)}%`);
+    put('#mic-meter i', 'class', sensors.mic.signals.noise ? 'loud' : '');
   }
   if (sensors.camera) drawFeed();
   if (sensors.phone && !sensors.phone.hasOrientation) $('#feed-text').textContent = '只偵測切換 App';
 }
 
-// 監視器畫面：鏡像 + 偵測框
+// 監視器畫面：影像直接用 <video> 顯示（鏡像、灰階交給 CSS 由 GPU 處理），
+// canvas 只疊偵測框與掃描線，而且只在辨識結果更新時重畫（一秒幾次，不是每幀）
 const feedCtx = $('#feed-canvas').getContext('2d');
+let feedDets = null;
 function drawFeed() {
-  const v = sensors.camera.video;
+  const cam = sensors.camera;
+  const v = cam.video;
+  if (!v.isConnected) $('#feed').prepend(v);
+  if (v.readyState < 2 || cam.detections === feedDets) return;
+  feedDets = cam.detections;
   const c = feedCtx.canvas;
-  if (v.readyState < 2) return;
+  feedCtx.clearRect(0, 0, c.width, c.height);
   feedCtx.save();
   feedCtx.translate(c.width, 0);
   feedCtx.scale(-1, 1);
-  feedCtx.filter = 'grayscale(1) contrast(1.15) brightness(0.85)';
-  feedCtx.drawImage(v, 0, 0, c.width, c.height);
-  feedCtx.filter = 'none';
   const kx = c.width / v.videoWidth, ky = c.height / v.videoHeight;
-  for (const d of sensors.camera.detections) {
+  for (const d of feedDets) {
     if (d.label !== 'cell phone' && d.label !== 'person') continue;
     const phone = d.label === 'cell phone';
     feedCtx.strokeStyle = phone ? '#e5384a' : 'rgba(143,182,232,0.9)';
@@ -448,7 +468,7 @@ function drawFeed() {
     feedCtx.strokeRect(originX * kx, originY * ky, width * kx, height * ky);
   }
   feedCtx.restore();
-  for (const d of sensors.camera.detections) {
+  for (const d of feedDets) {
     if (d.label !== 'cell phone' && d.label !== 'person') continue;
     const { originX, originY, width } = d.box;
     feedCtx.fillStyle = d.label === 'cell phone' ? '#e5384a' : 'rgba(143,182,232,0.9)';
@@ -619,9 +639,24 @@ addEventListener('keyup', e => {
   if (KEYMAP[k] && engine?.state.mode === 'demo') demoSignals[KEYMAP[k]] = false;
 });
 
+// 自動降畫質：連續 2 秒平均掉到約 45 fps 以下，就把畫布解析度降一級（最多兩級）；流暢比清晰重要
+const QUALITY = [1, 0.75, 0.5];
+let qualityLevel = 0, frameAvg = 16.7, slowSec = 0;
+function adaptQuality(ms) {
+  if (ms > 250 || document.hidden || qualityLevel >= QUALITY.length - 1) return; // 切分頁、載入模型這類單次空檔不算
+  frameAvg = frameAvg * 0.9 + ms * 0.1;
+  slowSec = frameAvg > 22 ? slowSec + ms / 1000 : 0;
+  if (slowSec >= 2) {
+    renderer.setQuality(QUALITY[++qualityLevel]);
+    slowSec = 0;
+    frameAvg = 16.7;
+  }
+}
+
 // ── 主迴圈：畫面 ──
 let lastFrame = performance.now();
 function loop(now) {
+  adaptQuality(now - lastFrame);
   const dt = Math.max(0, Math.min(0.05, (now - lastFrame) / 1000));
   lastFrame = now;
   const s = engine?.state;

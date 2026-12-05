@@ -74,7 +74,7 @@ for (let x = 900; x < VAULT_X * FG_PARALLAX + 1600; x += 1350) FG_PILLARS.push(x
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext('2d');
-  let W = 0, H = 0, dpr = 1, scale = 1, viewW = 0, offY = 0;
+  let W = 0, H = 0, dpr = 1, scale = 1, viewW = 0, offY = 0, quality = 1;
   let sky = null, grain = [], vignette = null;
 
   const st = {
@@ -124,7 +124,7 @@ export function createRenderer(canvas) {
   const sparks = [];
 
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    dpr = Math.min(window.devicePixelRatio || 1, 2) * quality; // quality < 1：電腦跑不動時降解析度
     const rect = canvas.getBoundingClientRect();
     W = Math.max(1, Math.round(rect.width * dpr));
     H = Math.max(1, Math.round(rect.height * dpr));
@@ -1346,6 +1346,12 @@ export function createRenderer(canvas) {
   return {
     resize,
     frame,
+    // main.js 偵測到掉幀時呼叫，1 = 原始解析度
+    setQuality(q) {
+      if (q === quality) return;
+      quality = q;
+      resize();
+    },
     caught() {
       st.shake = 1;
       st.flash = 1;
