@@ -20,6 +20,7 @@ function renderHtml({ cspSource, asUri, nonce, kind = 'side' }) {
 </head>
 <body class="${kind}" data-screen="lobby">
 <canvas id="scene" aria-hidden="true"></canvas>
+<div class="fx-beam" id="fx-beam" aria-hidden="true"></div>
 
 <section class="screen" id="lobby">
   <div class="brand">
@@ -28,7 +29,7 @@ function renderHtml({ cspSource, asUri, nonce, kind = 'side' }) {
     <p class="tag">你越專心寫程式，他越接近金庫。</p>
   </div>
   <dl class="stats">
-    <div><dt>金幣</dt><dd id="st-coins">0</dd></div>
+    <div><dt>累積金幣</dt><dd id="st-coins">0</dd></div>
     <div><dt>成功潛入</dt><dd id="st-heists">0</dd></div>
     <div><dt>總專注</dt><dd id="st-focus">0 分</dd></div>
     <div><dt>連續</dt><dd id="st-streak">0 天</dd></div>
@@ -54,6 +55,12 @@ function renderHtml({ cspSource, asUri, nonce, kind = 'side' }) {
       <button data-mode="demo"><b>示範</b><small>用按鈕假裝分心</small></button>
     </div>
   </div>
+  <nav class="menu" id="menu">
+    <button data-go="shop"><b>黑市</b><small id="m-shop">可用 0 金幣</small></button>
+    <button data-go="achv"><b>成就</b><small id="m-achv">0/0</small></button>
+    <button data-go="vault"><b>寶物庫</b><small id="m-vault">0/0</small></button>
+  </nav>
+  <p class="bag-line" id="bag-line"></p>
   <p class="rules" id="rules"></p>
   <button class="btn primary" id="start">開始行動<span class="arrow"></span></button>
   <div class="links">
@@ -86,7 +93,10 @@ function renderHtml({ cspSource, asUri, nonce, kind = 'side' }) {
       <button data-signal="appSwitch">切出去</button>
       <button data-signal="away">發呆</button>
     </div>
-    <button class="abort" id="abort">撤退</button>
+    <div class="game-actions">
+      <button class="pick" id="pick" hidden>開鎖器 ×<span id="pick-n">0</span></button>
+      <button class="abort" id="abort">撤退</button>
+    </div>
   </footer>
 </section>
 
@@ -101,6 +111,8 @@ function renderHtml({ cspSource, asUri, nonce, kind = 'side' }) {
       <div><dt>commit</dt><dd id="r-commits">0</dd></div>
     </dl>
     <p class="rline" id="r-line"></p>
+    <p class="ritems" id="r-items"></p>
+    <div class="rachv" id="r-achv"></div>
     <div class="loot" id="r-loot" hidden>
       <canvas id="r-loot-icon" width="120" height="120"></canvas>
       <div>
@@ -117,6 +129,52 @@ function renderHtml({ cspSource, asUri, nonce, kind = 'side' }) {
     </div>
   </div>
 </section>
+
+<section class="screen page" id="shop">
+  <header class="page-head">
+    <button class="back" data-back>‹ 大廳</button>
+    <h2>黑市</h2>
+    <span class="purse"><i class="coin"></i><b id="shop-coins">0</b></span>
+  </header>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-shop-tab="skins">外觀 <small id="shop-skin-count"></small></button>
+    <button role="tab" data-shop-tab="maps">地圖 <small id="shop-map-count"></small></button>
+    <button role="tab" data-shop-tab="items">道具 <small id="shop-bag-count"></small></button>
+  </div>
+  <p class="page-note" id="shop-note"></p>
+  <div class="grid" id="shop-grid"></div>
+</section>
+
+<section class="screen page" id="achv">
+  <header class="page-head">
+    <button class="back" data-back>‹ 大廳</button>
+    <h2>成就</h2>
+    <span class="purse"><b id="achv-count">0/0</b></span>
+  </header>
+  <div class="list" id="achv-list"></div>
+</section>
+
+<section class="screen page" id="vault">
+  <header class="page-head">
+    <button class="back" data-back>‹ 大廳</button>
+    <h2>寶物庫</h2>
+    <span class="purse"><b id="vault-count">0/0</b></span>
+  </header>
+  <p class="page-note">每次打開金庫抽一件。專心越久、整場零被抓，越容易開出稀有和傳說。</p>
+  <div class="grid loot-grid" id="vault-grid"></div>
+  <div class="viewer" id="viewer" hidden>
+    <div class="viewer-box">
+      <canvas id="viewer-icon" width="320" height="320"></canvas>
+      <span class="rar" id="viewer-rar"></span>
+      <b id="viewer-name"></b>
+      <p id="viewer-desc"></p>
+      <small id="viewer-meta"></small>
+      <button class="btn ghost" id="viewer-close">關閉</button>
+    </div>
+  </div>
+</section>
+
+<div class="toast" id="toast" aria-live="polite"></div>
 
 <section class="screen" id="rest">
   <canvas id="rest-scene" aria-hidden="true"></canvas>

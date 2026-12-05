@@ -2,7 +2,7 @@
   "name": "focus-thief",
   "displayName": "專注小偷 Focus Thief",
   "description": "你越專心寫程式，小偷越接近金庫。離開 VS Code 太久、發呆太久，警衛就會起疑；commit 會換成鑰匙。",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "ntnu-1205",
   "icon": "media/icon.png",
   "repository": { "type": "git", "url": "https://github.com/HansHans135/ntnu-1205" },
@@ -51,13 +51,6 @@
           "type": "boolean",
           "default": true,
           "description": "這場行動中在本機做的 git commit 會在背景換成鑰匙，快被抓時自動替你引開警衛。"
-        },
-        "focusThief.map": {
-          "type": "string",
-          "default": "museum",
-          "enum": ["museum", "bank", "palace", "nightmarket", "lab", "skylantern", "maple", "aquarium", "space", "library", "sakura", "chalet", "volcano"],
-          "enumDescriptions": ["午夜美術館", "黃金銀行", "紫禁古宮", "夜市大街", "霓虹實驗室", "平溪天燈", "楓紅山寺", "深海水族館", "軌道太空站", "古堡圖書館", "櫻花古城", "雪山別墅", "火山秘密基地"],
-          "description": "潛入的地圖（只換場景外觀）。"
         }
       }
     }

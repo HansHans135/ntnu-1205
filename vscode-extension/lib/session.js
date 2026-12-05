@@ -42,6 +42,9 @@ function snapshot(engine) {
       streak: s.streak,
       distracted: s.distracted,
       caught: s.caught,
+      lockpicks: s.lockpicks || 0,     // 黑市買的開鎖器（側邊欄有按鈕可以用）
+      box: !!s.perks?.box,             // 帶了瓦楞紙箱：躲藏字幕不一樣
+      flowBonus: s.flowBonus ?? 0.2,   // 演唱會螢光棒會把心流加成提高
     },
   };
 }
@@ -90,7 +93,8 @@ function dayKey(d = new Date()) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-const emptyStats = () => ({ coins: 0, heists: 0, totalFocusSec: 0, streak: 0, lastDay: null, sessions: [], loot: {} });
+// knockedTotal、commitsTotal：成就用（累積打暈的警衛、累積 commit）
+const emptyStats = () => ({ coins: 0, heists: 0, totalFocusSec: 0, streak: 0, lastDay: null, sessions: [], loot: {}, knockedTotal: 0, commitsTotal: 0 });
 
 function normalizeStats(raw) {
   const s = { ...emptyStats(), ...(raw && typeof raw === 'object' ? raw : {}) };
@@ -105,6 +109,8 @@ function applyResult(prev, r, { now = new Date(), lootId = null } = {}) {
   const next = { ...stats, sessions: [...stats.sessions], loot: { ...stats.loot } };
   next.coins += r.coins;
   next.totalFocusSec += Math.round(r.focusSec);
+  next.knockedTotal = (Number(next.knockedTotal) || 0) + (r.guardsKnocked || 0);
+  next.commitsTotal = (Number(next.commitsTotal) || 0) + (r.commits || 0);
   if (r.success) next.heists += 1;
   let streakUp = false;
   const today = dayKey(now);

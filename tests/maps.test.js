@@ -53,9 +53,7 @@ test('地圖照價格排序、id 不重複，新的變化都至少有一張地�
   assert.equal(mapTheme('volcano').window, 'hex');
 });
 
-test('VS Code 套件的地圖選單跟 MAPS 一致', () => {
+test('VS Code 版的地圖改在黑市買，不再是設定選單', () => {
   const pkg = JSON.parse(readFileSync(new URL('../vscode-extension/package.json', import.meta.url), 'utf8'));
-  const setting = pkg.contributes.configuration.properties['focusThief.map'];
-  assert.deepEqual(setting.enum, MAPS.map(m => m.id));
-  assert.deepEqual(setting.enumDescriptions, MAPS.map(m => m.name));
+  assert.equal(pkg.contributes.configuration.properties['focusThief.map'], undefined);
 });

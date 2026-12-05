@@ -6,6 +6,8 @@
 //   media/game/*.js  ← src/game/render.js、maps.js、chatter.js、rest.js、src/audio/music.js（webview 直接用 ES module）
 //   out/engine.cjs   ← src/game/engine.js（擴充主程式是 CommonJS，自動把 export 改成 module.exports）
 //   out/loot.cjs     ← src/services/loot.js
+//   out/maps.cjs、out/shop.cjs、out/achievements.cjs ← 黑市、地圖、成就（擴充主程式管存檔與購買）
+//   media/game/item-icons.js ← src/services/item-icons.js（黑市道具圖示）
 // 這些都是產生出來的檔案（已在 .gitignore），要改請改網頁版 src/ 的原檔，再重跑這支。
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
@@ -21,22 +23,40 @@ const COPY = [
   ['src/game/chatter.js', 'media/game/chatter.js'],
   ['src/game/rest.js', 'media/game/rest.js'],
   ['src/audio/music.js', 'media/game/music.js'],
+  ['src/services/item-icons.js', 'media/game/item-icons.js'],
 ];
 const TO_CJS = [
   ['src/game/engine.js', 'out/engine.cjs'],
   ['src/services/loot.js', 'out/loot.cjs'],
+  ['src/game/maps.js', 'out/maps.cjs'],
+  ['src/services/shop.js', 'out/shop.cjs'],
+  ['src/services/achievements.js', 'out/achievements.cjs'],
 ];
+// 原檔裡的 import 路徑 → 轉出來的 .cjs（只接受這張表裡的，其他 import 一律報錯）
+const IMPORTS = {
+  '../game/maps.js': './maps.cjs',
+  '../game/engine.js': './engine.cjs',
+};
 
-// 只處理這個專案自己寫的、沒有 import 的模組：把 export const/function 改成 module.exports
-export function toCjs(code, file = '') {
-  if (/^\s*import[\s{*]/m.test(code)) throw new Error(`${file} 有 import，不能直接轉成 CommonJS`);
+// 只處理這個專案自己寫的簡單模組：export const/function 改成 module.exports；
+// import { a, b } from '路徑' 只有在 imports 表裡有對應時才改成 require，其他 import 報錯；export { a, b } 直接併進 module.exports
+export function toCjs(code, file = '', imports = {}) {
   const names = [];
-  const out = code.replace(/^export\s+(async\s+function|function|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm, (_, kw, name) => {
+  let out = code.replace(/^import\s*\{([^}]*)\}\s*from\s*'([^']+)';?\s*$/gm, (line, list, path) => {
+    if (!imports[path]) return line;
+    return `const {${list}} = require('${imports[path]}');`;
+  });
+  if (/^\s*import[\s{*]/m.test(out)) throw new Error(`${file} 有 import，不能直接轉成 CommonJS`);
+  out = out.replace(/^export\s*\{([^}]*)\};?\s*$/gm, (_, list) => {
+    names.push(...list.split(',').map(n => n.trim()).filter(Boolean));
+    return '';
+  });
+  out = out.replace(/^export\s+(async\s+function|function|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm, (_, kw, name) => {
     names.push(name);
     return `${kw} ${name}`;
   });
   if (/^export\s/m.test(out)) throw new Error(`${file} 有不支援的 export 寫法（只支援 export const／function／class）`);
-  return `'use strict';\n// 由 vscode-extension/build.mjs 從 ${file} 自動產生，不要直接改\n${out}\nmodule.exports = { ${names.join(', ')} };\n`;
+  return `'use strict';\n// 由 vscode-extension/build.mjs 從 ${file} 自動產生，不要直接改\n${out}\nmodule.exports = { ${[...new Set(names)].join(', ')} };\n`;
 }
 
 function write(rel, content) {
@@ -49,7 +69,7 @@ export function build() {
   for (const [from, to] of COPY) {
     write(to, `// 由 vscode-extension/build.mjs 從 ${from} 複製，不要直接改\n${readFileSync(join(ROOT, from), 'utf8')}`);
   }
-  for (const [from, to] of TO_CJS) write(to, toCjs(readFileSync(join(ROOT, from), 'utf8'), from));
+  for (const [from, to] of TO_CJS) write(to, toCjs(readFileSync(join(ROOT, from), 'utf8'), from, IMPORTS));
 }
 
 // ── .vsix（其實就是 zip）：自己寫一個最小的 zip，不用裝 vsce ──

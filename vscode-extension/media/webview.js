@@ -5,6 +5,7 @@ import { createRenderer } from './game/render.js';
 import { createRestScene } from './game/rest.js';
 import { mapTheme } from './game/maps.js';
 import { music, sfx, restMusic } from './game/music.js';
+import { ITEM_ICONS } from './game/item-icons.js';
 
 const vscode = acquireVsCodeApi();
 const $ = sel => document.querySelector(sel);
@@ -32,6 +33,9 @@ let settings = { leaveGraceSec: 90, idleMin: 5, countCommits: true };
 let audioOwner = true;  // 側邊欄和大畫面同時開著時，只讓一邊出聲
 let mode = 'vscode';
 let subtitleTimer = 0;
+// 黑市／成就／寶物庫：catalog 是固定的商品與寶物資料，progress 是存檔（都由擴充主程式送來）
+let catalog = { skins: [], maps: [], items: [], achievements: [], loot: [], rarity: {} };
+let progress = { shop: { owned: [], equipped: 'classic', map: 'museum', bag: {}, spent: 0 }, balance: 0, loot: {}, achievements: {} };
 
 const fmt = sec => {
   const s = Math.max(0, Math.floor(sec));
@@ -64,7 +68,7 @@ function renderStats(st) {
   $('#st-heists').textContent = st.heists;
   $('#st-focus').textContent = `${st.focusMin} 分`;
   $('#st-streak').textContent = `${st.streak} 天`;
-  $('#st-loot').textContent = st.lootTotal ? `收藏櫃 ${st.loot}/${st.lootTotal}：每次打開金庫抽一件戰利品` : '';
+  $('#st-loot').textContent = ''; // 寶物收藏改在大廳的「寶物庫」入口顯示
 }
 
 function savePrefs(next) {
@@ -145,6 +149,8 @@ $('#demo-pad').addEventListener('click', e => {
 
 // ── 潛行中 ──
 $('#h-meter').innerHTML = '<i></i>'.repeat(20);
+let hud = null;
+$('#pick').addEventListener('click', () => post({ type: 'lockpick' }));
 const cache = new Map();
 function put(sel, prop, value) {
   const key = `${sel}|${prop}`;
@@ -153,6 +159,7 @@ function put(sel, prop, value) {
   const el = $(sel);
   if (prop === 'text') el.textContent = value;
   else if (prop === 'class') el.className = value;
+  else if (prop === 'hidden' || prop === 'disabled') el[prop] = value;
   else el.style.setProperty(prop, value);
 }
 
@@ -183,7 +190,11 @@ function applyState(snap, chips = []) {
   put('#h-status', 'text', h.phase === 'alarm' ? '警報' : h.phase === 'hide' ? '躲藏中' : h.distracted ? '停止前進' : '潛行中');
   put('#h-sub', 'text', `警衛 ×${h.guards}`);
   // 心流：還沒進入時顯示連續專心的計時，進入後變成金色
-  put('#h-flow', 'text', h.flow ? '心流中・金幣 +20%' : h.streak >= 5 ? `連續專心 ${fmt(h.streak)} / ${fmt(h.flowAt)}` : '');
+  put('#h-flow', 'text', h.flow ? `心流中・金幣 +${Math.round((h.flowBonus ?? 0.2) * 100)}%` : h.streak >= 5 ? `連續專心 ${fmt(h.streak)} / ${fmt(h.flowAt)}` : '');
+  hud = h;
+  put('#pick', 'hidden', !(h.lockpicks > 0));
+  put('#pick-n', 'text', String(h.lockpicks || 0));
+  put('#pick', 'disabled', h.phase === 'alarm');
   put('#h-flow', 'class', h.flow ? 'sub flow' : 'sub');
   const html = chips.map(c => `<span class="${c.tone === 'grace' ? 'grace' : ''}">${escapeHtml(c.text)}</span>`).join('');
   if (cache.get('chips') !== html) {
@@ -208,12 +219,23 @@ function onEvent(name, data = {}) {
   switch (name) {
     case 'hide':
       if (sound()) sfx.hide();
-      subtitle('警衛起疑了', '小偷躲進陰影裡。回到程式碼上，讓他冷靜下來。', 'warn');
+      if (hud?.box) subtitle('警衛起疑了', '小偷躲進瓦楞紙箱裡。回到程式碼上，懷疑度會降得比平常快一倍。', 'warn');
+      else subtitle('警衛起疑了', '小偷躲進陰影裡。回到程式碼上，讓他冷靜下來。', 'warn');
       break;
     case 'caught':
       if (sound()) sfx.alarm();
       renderer.caught();
-      subtitle('被發現了', `警報響起，進度退回 ${fmt(Math.round(data.lost || 0))}`, 'danger');
+      if (data.decoy) subtitle('替身玩偶擋下了', '警衛抓到的是玩偶，進度沒有退回。', 'warn');
+      else if (data.badge) subtitle('被發現了', `岩壁徽章擋下一半，進度只退回 ${fmt(Math.round(data.lost || 0))}`, 'danger');
+      else subtitle('被發現了', `警報響起，進度退回 ${fmt(Math.round(data.lost || 0))}`, 'danger');
+      break;
+    case 'lockpick':
+      if (sound()) sfx.lockpick();
+      renderer.lockpick();
+      subtitle('開鎖器', '警衛的注意力被引開了。');
+      break;
+    case 'item':
+      onItem(data);
       break;
     case 'alarm-end':
       subtitle('警報解除', '再試一次，這次別再分心。');
@@ -223,7 +245,7 @@ function onEvent(name, data = {}) {
       break;
     case 'flow':
       if (sound()) { sfx.achievement(); music.setFlow(true); }
-      subtitle('進入心流', `連續專心 ${fmt(data.at)}，小偷全身發光。接下來的專注，金幣多 20%。`);
+      subtitle('進入心流', `連續專心 ${fmt(data.at)}，小偷全身發光。接下來的專注，金幣多 ${Math.round((hud?.flowBonus ?? 0.2) * 100)}%。`);
       break;
     case 'flow-end':
       music.setFlow(false);
@@ -235,6 +257,23 @@ function onEvent(name, data = {}) {
       subtitle('有人替你引開了警衛', '一把神秘的鑰匙派上用場。它是哪來的？結算時揭曉。', 'warn');
       break;
     // commit：背景安靜地換成鑰匙，不出聲、不跳字幕，跟網頁版一樣
+  }
+}
+
+// 黑市道具在場上發動（跟網頁版 main.js 的 onItem 一樣）
+function onItem({ id, knocked, grace } = {}) {
+  if (id === 'curry') {
+    if (sound()) sfx.vault();
+    const beam = $('#fx-beam');
+    beam.classList.remove('go');
+    void beam.offsetWidth;
+    beam.classList.add('go');
+    subtitle('EX咖哩棒！', `一道咖哩色的光束掃過走廊，${knocked} 位增援警衛全倒，懷疑度歸零。`);
+  } else if (id === 'boba') {
+    if (sound()) sfx.commit();
+    subtitle('珍奶救了你', '要來支援的警衛先去排隊買半糖少冰了，懷疑度沒有跳。', 'warn');
+  } else if (id === 'jacket') {
+    subtitle('佔位外套', `椅背上的外套讓警衛以為你還在，${grace} 秒內回來就沒事。`, 'warn');
   }
 }
 
@@ -268,6 +307,9 @@ function showResult(r, { fresh = true } = {}) {
   if (r.guardsKnocked) notes.push(`打暈 ${r.guardsKnocked} 位警衛`);
   if (r.streakUp) notes.push(`連續專注 ${r.streak} 天`);
   $('#r-line').textContent = notes.join('　·　');
+  $('#r-items').textContent = r.items || '';
+  $('#r-achv').innerHTML = (r.achievements || []).map(a => `<p><i class="badge-mark">${escapeHtml(a.name[0])}</i><b>${escapeHtml(a.name)}</b><small>${escapeHtml(a.desc)}</small></p>`).join('');
+  if (fresh && r.achievements?.length && sound()) setTimeout(() => sfx.achievement(), 700);
   const box = $('#r-loot');
   box.hidden = !r.loot;
   if (r.loot) {
@@ -359,6 +401,205 @@ function toLobby(stats) {
   syncLobby();
 }
 
+// ── 黑市、成就、寶物庫（大廳點進去的頁面，只在這個 webview 裡切換，不經過主程式） ──
+const PAGES = ['shop', 'achv', 'vault'];
+let shopTab = 'skins';
+const coin = n => `<i class="coin"></i>${Number(n).toLocaleString()}`;
+const count = obj => Object.values(obj || {}).reduce((a, b) => a + b, 0);
+const lookOf = id => (catalog.skins.find(k => k.id === id) || catalog.skins[0] || {}).look || {};
+
+function applyProgress(p) {
+  progress = p;
+  renderer.setSkin(lookOf(p.shop.equipped));
+  renderer.setMap(mapTheme(p.shop.map));
+  $('#m-shop').textContent = `可用 ${p.balance.toLocaleString()} 金幣`;
+  $('#m-achv').textContent = `${catalog.achievements.filter(a => p.achievements[a.id]).length}/${catalog.achievements.length}`;
+  $('#m-vault').textContent = `${catalog.loot.filter(l => p.loot[l.id]).length}/${catalog.loot.length}`;
+  const bag = catalog.items.filter(it => p.shop.bag[it.id] > 0).map(it => it.name);
+  $('#bag-line').textContent = bag.length ? `下一場帶上：${bag.join('、')}` : '';
+  const screen = document.body.dataset.screen;
+  if (screen === 'shop') renderShop();
+  else if (screen === 'achv') renderAchv();
+  else if (screen === 'vault') renderVault();
+}
+
+function openPage(name) {
+  if (!PAGES.includes(name)) return;
+  show(name);
+  if (name === 'shop') renderShop();
+  else if (name === 'achv') renderAchv();
+  else renderVault();
+  $(`#${name}`).scrollTop = 0;
+}
+
+$('#menu').addEventListener('click', e => {
+  const b = e.target.closest('[data-go]');
+  if (b) { ui(); openPage(b.dataset.go); }
+});
+for (const b of $$('[data-back]')) b.addEventListener('click', () => { ui(); show('lobby'); });
+
+// 外觀卡片：共用一個離屏 renderer 畫好再貼到各卡片
+const iconCanvas = document.createElement('canvas');
+iconCanvas.width = 240;
+iconCanvas.height = 260;
+const iconRenderer = createRenderer(iconCanvas);
+
+function renderShop() {
+  const { shop, balance } = progress;
+  $('#shop-coins').textContent = balance.toLocaleString();
+  $('#shop-skin-count').textContent = `${catalog.skins.filter(k => shop.owned.includes(k.id)).length}/${catalog.skins.length}`;
+  $('#shop-map-count').textContent = `${catalog.maps.filter(m => shop.owned.includes(m.id)).length}/${catalog.maps.length}`;
+  $('#shop-bag-count').textContent = `背包 ${count(shop.bag)}`;
+  for (const b of $$('[data-shop-tab]')) b.setAttribute('aria-selected', String(b.dataset.shopTab === shopTab));
+  $('#shop-note').textContent = {
+    skins: '買了永久擁有，可以隨時換。',
+    maps: '買了永久擁有，換地圖只換場景，玩法不變。',
+    items: '消耗品：下一場開始時，背包裡每種各自動帶一個上場。',
+  }[shopTab];
+  const grid = $('#shop-grid');
+  grid.className = `grid ${shopTab}`;
+  const owned = (id, price) => {
+    const on = shop.equipped === id || shop.map === id;
+    if (on) return '<button class="btn" disabled>使用中</button>';
+    if (shop.owned.includes(id)) return `<button class="btn" data-equip="${id}">換上</button>`;
+    return `<button class="btn buy" data-buy="${id}" ${balance < price ? 'disabled title="金幣不足"' : ''}>${coin(price)}</button>`;
+  };
+  if (shopTab === 'skins') {
+    grid.innerHTML = catalog.skins.map(k => `<div class="shop-card ${shop.equipped === k.id ? 'on' : ''}"><canvas data-skin="${k.id}"></canvas><b>${escapeHtml(k.name)}</b><p>${escapeHtml(k.desc)}</p>${owned(k.id, k.price)}</div>`).join('');
+    for (const c of $$('#shop-grid canvas')) {
+      iconRenderer.portrait(lookOf(c.dataset.skin), 1.3, 0.6);
+      const d = Math.min(devicePixelRatio || 1, 2);
+      c.width = Math.round(c.clientWidth * d) || 240;
+      c.height = Math.round(c.clientHeight * d) || 260;
+      c.getContext('2d').drawImage(iconCanvas, 0, 0, c.width, c.height);
+    }
+  } else if (shopTab === 'maps') {
+    grid.innerHTML = catalog.maps.map(m => {
+      const src = mapThumbs.get(m.id);
+      return `<div class="shop-card ${shop.map === m.id ? 'on' : ''}"><img class="map-thumb" data-map="${m.id}" alt="" ${src ? `src="${src}"` : ''}><b>${escapeHtml(m.name)}</b><p>${escapeHtml(m.desc)}</p>${owned(m.id, m.price)}</div>`;
+    }).join('');
+    queueMapThumbs();
+  } else {
+    grid.innerHTML = catalog.items.map(it => `<div class="shop-card item"><div class="item-icon">${ITEM_ICONS[it.id] || ''}</div><b>${escapeHtml(it.name)}</b><p>${escapeHtml(it.desc)}</p><span class="have">持有 ×${shop.bag[it.id] || 0}</span><button class="btn buy" data-buy="${it.id}" ${balance < it.price ? 'disabled title="金幣不足"' : ''}>${coin(it.price)}</button></div>`).join('');
+  }
+}
+
+$('.tabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-shop-tab]');
+  if (!b) return;
+  ui();
+  shopTab = b.dataset.shopTab;
+  renderShop();
+  $('#shop').scrollTop = 0;
+});
+$('#shop-grid').addEventListener('click', e => {
+  const buyBtn = e.target.closest('[data-buy]');
+  const eq = e.target.closest('[data-equip]');
+  if (buyBtn && !buyBtn.disabled) { if (sound()) sfx.commit(); post({ type: 'buy', id: buyBtn.dataset.buy }); }
+  else if (eq) { ui(); post({ type: 'equip', id: eq.dataset.equip }); }
+});
+
+// 地圖預覽圖：一個藏在畫面外的 renderer 實際畫一張，打開黑市時在背景一張一張產生，之後沿用
+const mapThumbs = new Map();
+let thumb = null;
+function queueMapThumbs() {
+  const id = catalog.maps.map(m => m.id).find(k => !mapThumbs.has(k));
+  if (!id) return;
+  setTimeout(() => {
+    if (document.body.dataset.screen !== 'shop' || mapThumbs.has(id)) return;
+    if (!thumb) {
+      const c = document.createElement('canvas');
+      c.style.cssText = 'position:fixed;left:-10000px;top:0;width:400px;height:250px;pointer-events:none';
+      document.body.append(c);
+      thumb = { c, r: createRenderer(c) };
+      thumb.r.resize();
+    }
+    thumb.r.setMap(mapTheme(id));
+    thumb.r.setSkin(lookOf(progress.shop.equipped));
+    thumb.r.reset();
+    for (let i = 0; i < 16; i++) thumb.r.frame(0.1, { mode: 'game', progress: 0.06, suspicion: 0, phase: 'sneak', guards: 1 });
+    mapThumbs.set(id, thumb.c.toDataURL('image/jpeg', 0.82));
+    const img = $(`#shop-grid img[data-map="${id}"]`);
+    if (img) img.src = mapThumbs.get(id);
+    queueMapThumbs();
+  }, 30);
+}
+
+const fmtDate = iso => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+};
+
+function renderAchv() {
+  const got = progress.achievements;
+  $('#achv-count').textContent = `${catalog.achievements.filter(a => got[a.id]).length}/${catalog.achievements.length}`;
+  // 解鎖的排前面，其餘照原本順序
+  const list = [...catalog.achievements].sort((a, b) => (got[b.id] ? 1 : 0) - (got[a.id] ? 1 : 0));
+  $('#achv-list').innerHTML = list.map(a => `
+    <div class="achv ${got[a.id] ? '' : 'locked'}">
+      <i class="badge-mark">${escapeHtml(a.name[0])}</i>
+      <div><b>${escapeHtml(a.name)}</b><span>${escapeHtml(a.desc)}</span>${got[a.id] ? `<time>${fmtDate(got[a.id])}</time>` : ''}</div>
+    </div>`).join('');
+}
+
+function drawLoot(c, item, colored = true) {
+  lootRenderer.trophy(item.kind);
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, c.width, c.height);
+  g.drawImage(lootCanvas, 0, 0, c.width, c.height);
+  c.style.filter = colored ? item.filter || '' : 'brightness(0) opacity(0.55)';
+}
+
+function renderVault() {
+  const col = progress.loot;
+  $('#vault-count').textContent = `${catalog.loot.filter(l => col[l.id]).length}/${catalog.loot.length}`;
+  const grid = $('#vault-grid');
+  grid.innerHTML = '';
+  // 傳說、稀有、普通分開排
+  const order = { legendary: 0, rare: 1, common: 2 };
+  for (const item of [...catalog.loot].sort((a, b) => order[a.rarity] - order[b.rarity])) {
+    const got = col[item.id];
+    const rar = catalog.rarity[item.rarity] || { name: '', color: '#B9B3A4' };
+    const card = document.createElement('button');
+    card.className = `loot-card${got ? '' : ' locked'}`;
+    card.style.setProperty('--rar', rar.color);
+    card.innerHTML = '<canvas width="140" height="140"></canvas><b></b><span class="rar"></span>';
+    card.querySelector('b').textContent = got ? item.name : '？？？';
+    card.querySelector('.rar').textContent = got ? `${rar.name} ×${got.count}` : rar.name;
+    drawLoot(card.querySelector('canvas'), item, !!got);
+    if (got) card.addEventListener('click', () => openViewer(item, got));
+    else card.disabled = true;
+    grid.append(card);
+  }
+}
+
+function openViewer(item, got) {
+  const rar = catalog.rarity[item.rarity] || { name: '', color: '#B9B3A4' };
+  const v = $('#viewer');
+  v.style.setProperty('--rar', rar.color);
+  drawLoot($('#viewer-icon'), item);
+  $('#viewer-rar').textContent = rar.name;
+  $('#viewer-name').textContent = item.name;
+  $('#viewer-desc').textContent = item.desc;
+  $('#viewer-meta').textContent = `第一次偷到：${fmtDate(got.first)}　·　共 ${got.count} 件`;
+  v.hidden = false;
+  ui();
+}
+$('#viewer-close').addEventListener('click', () => { $('#viewer').hidden = true; });
+$('#viewer').addEventListener('click', e => { if (e.target.id === 'viewer') $('#viewer').hidden = true; });
+
+// 在黑市買東西解鎖成就時，跳一個小通知
+let toastTimer = 0;
+function toastAchievements(list = []) {
+  if (!list.length) return;
+  const el = $('#toast');
+  el.innerHTML = list.map(a => `<p><i class="badge-mark">${escapeHtml(a.name[0])}</i><span><small>解鎖成就</small><b>${escapeHtml(a.name)}</b></span></p>`).join('');
+  el.classList.add('show');
+  if (sound()) sfx.achievement();
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 4200);
+}
+
 // ── 擴充主程式傳來的訊息 ──
 addEventListener('message', ({ data: m }) => {
   if (!m || typeof m !== 'object') return;
@@ -368,7 +609,8 @@ addEventListener('message', ({ data: m }) => {
       settings = { ...settings, ...m.settings };
       audioOwner = m.audioOwner !== false;
       music.setMuted(!sound());
-      renderer.setMap(mapTheme(settings.map));
+      if (m.catalog) catalog = m.catalog;
+      if (m.progress) applyProgress(m.progress);
       renderStats(m.stats);
       syncLobby();
       if (m.screen === 'game' && m.snap) { show('game'); setupGame(m.mode); applyState(m.snap, m.chips); }
@@ -384,7 +626,7 @@ addEventListener('message', ({ data: m }) => {
       setupGame(m.mode);
       show('game');
       if (sound()) { music.start(); music.setTension(0); }
-      subtitle('行動開始', m.mode === 'demo' ? '保持專注，小偷就會前進。用下方按鈕假裝分心。' : '回去寫程式吧，小偷會自己前進。');
+      subtitle('行動開始', m.used?.length ? `帶上：${m.used.join('、')}` : m.mode === 'demo' ? '保持專注，小偷就會前進。用下方按鈕假裝分心。' : '回去寫程式吧，小偷會自己前進。');
       break;
     case 'state':
       applyState(m.snap, m.chips);
@@ -404,8 +646,13 @@ addEventListener('message', ({ data: m }) => {
       break;
     case 'settings':
       settings = { ...settings, ...m.settings };
-      renderer.setMap(mapTheme(settings.map));
       syncLobby();
+      break;
+    case 'progress':
+      applyProgress(m.progress);
+      break;
+    case 'achievements':
+      toastAchievements(m.list);
       break;
     case 'audio':
       audioOwner = !!m.owner;

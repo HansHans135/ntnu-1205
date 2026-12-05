@@ -173,12 +173,119 @@ body[data-screen="rest"] #scene { visibility: hidden; }
 .rest-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 6px; }
 .rest-actions [hidden] { display: none; }
 
+/* ── 黑市道具特效：EX咖哩棒的金色光束（跟網頁版一樣） ── */
+.fx-beam {
+  position: fixed; inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: screen; z-index: 2;
+  background-image: linear-gradient(180deg, transparent 40%, rgba(255, 186, 70, 0.45) 54%, rgba(255, 246, 214, 0.95) 60%, rgba(255, 186, 70, 0.45) 66%, transparent 80%);
+}
+.fx-beam.go { animation: fx-beam 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes fx-beam {
+  0% { opacity: 1; clip-path: inset(0 100% 0 0); background-color: rgba(255, 214, 130, 0); }
+  30% { opacity: 1; clip-path: inset(0 0 0 0); background-color: rgba(255, 214, 130, 0.3); }
+  100% { opacity: 0; clip-path: inset(0 0 0 0); background-color: rgba(255, 214, 130, 0); }
+}
+
+.coin { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; background: radial-gradient(circle at 35% 35%, #ffe7a6, #c78b27 70%); box-shadow: 0 0 8px rgba(241, 196, 107, 0.5); }
+.badge-mark {
+  flex: none; width: 26px; height: 26px; display: grid; place-items: center;
+  font-family: var(--serif); font-style: normal; font-weight: 900; font-size: 13px; color: var(--ink);
+  background: var(--amber); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+
+/* ── 大廳：黑市／成就／寶物庫入口 ── */
+.menu { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.menu button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 8px 10px; text-align: left; border: 1px solid var(--line); background: rgba(5, 7, 13, 0.6); transition: border-color 0.2s, background 0.2s; }
+.menu button:hover { border-color: var(--amber); background: rgba(217, 164, 65, 0.1); }
+.menu b { font-size: 13px; letter-spacing: 0.15em; }
+.menu small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 10.5px; color: var(--amber-2); }
+.bag-line { font-size: 11px; line-height: 1.6; color: var(--amber-2); letter-spacing: 0.04em; }
+.bag-line:empty { display: none; }
+
+/* ── 潛行中：開鎖器按鈕 ── */
+.game-actions { display: flex; gap: 6px; align-items: center; }
+.pick { padding: 6px 12px; font-size: 11px; letter-spacing: 0.2em; color: var(--amber-2); border: 1px solid rgba(217, 164, 65, 0.55); background: rgba(40, 28, 6, 0.6); }
+.pick:hover { background: rgba(217, 164, 65, 0.2); }
+.pick:disabled { opacity: 0.4; cursor: default; }
+.pick[hidden] { display: none; }
+
+/* ── 結算：道具與成就 ── */
+.ritems { font-size: 11px; line-height: 1.7; color: var(--paper-2); white-space: pre-line; }
+.ritems:empty { display: none; }
+.rachv { display: flex; flex-direction: column; gap: 6px; }
+.rachv:empty { display: none; }
+.rachv p { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid rgba(217, 164, 65, 0.4); background: rgba(217, 164, 65, 0.08); }
+.rachv b { font-size: 13px; letter-spacing: 0.08em; color: var(--amber-2); white-space: nowrap; }
+.rachv small { font-size: 11px; color: var(--dim); line-height: 1.5; }
+#result { overflow-y: auto; }
+
+/* ── 黑市／成就／寶物庫頁面 ── */
+body[data-screen="shop"] #shop,
+body[data-screen="achv"] #achv,
+body[data-screen="vault"] #vault { display: block; }
+.page { overflow-y: auto; padding: 0 var(--pad) var(--pad); background: rgba(5, 7, 13, 0.94); }
+.page-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; margin: 0 calc(-1 * var(--pad)); padding: 12px var(--pad) 10px; background: rgba(5, 7, 13, 0.96); border-bottom: 1px solid var(--line); }
+.page-head h2 { flex: 1; font-family: var(--serif); font-weight: 900; font-size: 18px; letter-spacing: 0.2em; }
+.back { font-size: 12px; letter-spacing: 0.1em; color: var(--paper-2); padding: 4px 0; }
+.back:hover { color: var(--paper); }
+.purse { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 14px; color: var(--amber-2); }
+.purse b { font-weight: 500; }
+.page-note { margin: 10px 0; font-size: 11px; line-height: 1.6; color: var(--dim); }
+.tabs { display: flex; gap: 4px; margin-top: 12px; }
+.tabs button { flex: 1; min-width: 0; padding: 7px 4px; font-size: 12px; letter-spacing: 0.15em; color: var(--paper-2); border: 1px solid var(--line); background: rgba(5, 7, 13, 0.6); white-space: nowrap; }
+.tabs button small { font-family: var(--mono); font-size: 10px; letter-spacing: 0; color: var(--dim); }
+.tabs button[aria-selected="true"] { color: var(--paper); border-color: var(--amber); background: rgba(217, 164, 65, 0.14); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.shop-card { display: flex; flex-direction: column; gap: 5px; padding: 10px; border: 1px solid var(--line); background: rgba(235, 229, 214, 0.03); }
+.shop-card.on { border-color: var(--amber); background: rgba(217, 164, 65, 0.08); }
+.shop-card canvas { width: 100%; aspect-ratio: 240 / 260; display: block; background: radial-gradient(circle at 50% 60%, rgba(143, 182, 232, 0.12), transparent 70%); }
+.shop-card .map-thumb { width: 100%; aspect-ratio: 400 / 250; display: block; object-fit: cover; background: #0b0f1a; border: 1px solid var(--line); }
+.shop-card b { font-size: 13px; letter-spacing: 0.08em; }
+.shop-card p { flex: 1; font-size: 11px; line-height: 1.6; color: var(--dim); }
+.shop-card .btn { height: 32px; padding: 0 10px; font-size: 12px; letter-spacing: 0.12em; gap: 6px; }
+.shop-card .btn:disabled { opacity: 0.5; cursor: default; }
+.shop-card .btn.buy:not(:disabled):hover { border-color: var(--amber); color: var(--amber-2); }
+.shop-card .item-icon { width: 40px; height: 40px; color: var(--amber-2); }
+.shop-card .item-icon svg { width: 100%; height: 100%; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.shop-card .have { font-family: var(--mono); font-size: 11px; color: var(--paper-2); }
+.list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.achv { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); background: rgba(235, 229, 214, 0.03); }
+.achv .badge-mark { width: 32px; height: 32px; font-size: 15px; }
+.achv b { display: block; font-size: 13px; letter-spacing: 0.08em; margin-bottom: 2px; }
+.achv span { font-size: 11px; line-height: 1.6; color: var(--dim); }
+.achv time { display: block; margin-top: 4px; font-family: var(--mono); font-size: 10px; color: var(--amber); letter-spacing: 0.1em; }
+.achv.locked .badge-mark { background: rgba(235, 229, 214, 0.1); color: var(--dim); }
+.achv.locked b { color: var(--paper-2); }
+.loot-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+.loot-card { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 6px; text-align: center; border: 1px solid var(--line); border-bottom: 2px solid var(--rar); background: rgba(235, 229, 214, 0.03); transition: background 0.2s; }
+.loot-card:not(.locked):hover { background: rgba(235, 229, 214, 0.08); }
+.loot-card canvas { width: 72px; height: 72px; }
+.loot-card b { font-size: 12px; letter-spacing: 0.04em; color: var(--rar); }
+.loot-card .rar { font-family: var(--mono); font-size: 10px; color: var(--dim); }
+.loot-card.locked { cursor: default; border-bottom-color: var(--line); }
+.loot-card.locked b { color: var(--dim); }
+.viewer { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; padding: var(--pad); background: rgba(3, 4, 8, 0.86); }
+.viewer[hidden] { display: none; }
+.viewer-box { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 320px; padding: 18px; text-align: center; border: 1px solid var(--line); border-top: 2px solid var(--rar); background: var(--panel); }
+.viewer-box canvas { width: min(200px, 60vw); height: min(200px, 60vw); }
+.viewer-box .rar { font-size: 10px; letter-spacing: 0.3em; color: var(--rar); }
+.viewer-box b { font-family: var(--serif); font-size: 20px; letter-spacing: 0.1em; color: var(--rar); }
+.viewer-box p { font-size: 12px; line-height: 1.7; color: var(--paper-2); }
+.viewer-box small { font-family: var(--mono); font-size: 10px; color: var(--dim); }
+
+.toast { position: fixed; left: 50%; bottom: 14px; z-index: 4; transform: translate(-50%, 20px); display: flex; flex-direction: column; gap: 6px; opacity: 0; pointer-events: none; transition: opacity 0.3s, transform 0.3s; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.toast p { display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 10px; white-space: nowrap; border: 1px solid var(--amber); background: rgba(12, 10, 6, 0.95); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
+.toast small { display: block; font-size: 9.5px; letter-spacing: 0.3em; color: var(--amber); }
+.toast b { font-size: 13px; letter-spacing: 0.08em; }
+
 /* ── 窄側邊欄：HUD 上下排，按鈕縮小 ── */
 @media (max-width: 260px) {
   .hud { flex-direction: column; gap: 10px; }
   .hud-alert { text-align: left; }
   .stats { grid-template-columns: repeat(2, 1fr); }
   .rstats { grid-template-columns: repeat(2, 1fr); }
+  .menu { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: 1fr; }
 }
 
 /* ── 編輯器大畫面：版面跟網頁版一樣，資訊靠左下 ── */
@@ -202,4 +309,5 @@ body.panel { --pad: 28px; }
 
 @media (prefers-reduced-motion: reduce) {
   .status.hot { animation: none; }
+  .fx-beam.go { animation-duration: 0.6s; }
 }

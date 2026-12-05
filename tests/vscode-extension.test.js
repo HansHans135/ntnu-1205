@@ -274,7 +274,7 @@ test('擴充主程式：示範模式完整跑一場（側邊欄、狀態列、�
   assert.equal(init.audioOwner, true);
 
   wv.send({ type: 'start', minutes: 1, mode: 'demo' });
-  assert.deepEqual(last(wv.sent, 'start'), { type: 'start', mode: 'demo', minutes: 1 });
+  assert.deepEqual(last(wv.sent, 'start'), { type: 'start', mode: 'demo', minutes: 1, carried: [], used: [] });
   advance(t, 5000);
   assert.match(fake.status.text, /^\$\(eye\) 00:0[45] \/ 01:00/);
   assert.ok(last(wv.sent, 'state').snap.hud.focusSec >= 4.5);
@@ -453,4 +453,102 @@ test('擴充主程式：命令面板開始行動、設定改了馬上生效', as
   advance(t, 2000);
   assert.equal(ctl.watcher.signals(Date.now()).away, true);
   ctl.abort();
+});
+
+test('VS Code 版的黑市與成就清單：拿掉用不到的，加上 VS Code 才有的', async () => {
+  const P = require('../vscode-extension/lib/progress.js');
+  const { ACHIEVEMENTS } = await import('../src/services/achievements.js');
+  const { SKINS, MAPS, ITEMS } = await import('../src/services/shop.js');
+  const ids = P.VS_ACHIEVEMENTS.map(a => a.id);
+  for (const id of P.SKIP_ACHIEVEMENTS) assert.ok(!ids.includes(id), id);
+  assert.equal(new Set(ids).size, ids.length, '成就 id 不能重複');
+  assert.equal(ids.length, ACHIEVEMENTS.length - P.SKIP_ACHIEVEMENTS.length + ids.filter(id => id.startsWith('vs-')).length);
+  assert.ok(!P.VS_ITEMS.some(i => i.id === 'earplugs'));
+  assert.equal(P.VS_ITEMS.length, ITEMS.length - 1);
+  // 目錄要能整包 postMessage：不能有函式
+  const cat = P.catalog();
+  assert.deepEqual(JSON.parse(JSON.stringify(cat)), cat);
+  assert.equal(cat.skins.length, SKINS.length);
+  assert.equal(cat.maps.length, MAPS.length);
+  assert.equal(cat.loot.length, LOOT.length);
+  // VS Code 才有的成就
+  const shop = { owned: [...SKINS.map(k => k.id), ...MAPS.map(m => m.id)], spent: 0 };
+  const got = P.evaluate({ shop, lootCount: LOOT.length, stats: { commitsTotal: 20 } }).map(a => a.id);
+  for (const id of ['vs-wardrobe', 'vs-world', 'vs-vault-half', 'vs-vault-full', 'vs-commit-20']) assert.ok(got.includes(id), id);
+  const glued = s => P.evaluate({ s: { success: true, mode: 'vscode', goalSec: 1500, caught: 1, guardsAdded: 1, distractSec: { appSwitch: 0, away: 0, ...s } } }).some(a => a.id === 'vs-glued');
+  assert.equal(glued({}), true);
+  assert.equal(glued({ appSwitch: 3 }), false);
+  // 已經解鎖的不會再算一次
+  const r = P.unlock({ s: { success: true } }, {});
+  assert.deepEqual(r.fresh.map(a => a.id), ['first-heist']);
+  assert.deepEqual(P.unlock({ s: { success: true } }, r.unlocked).fresh, []);
+});
+
+test('擴充主程式：黑市買外觀、地圖、道具，道具帶上場，結算解鎖成就', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: T0 });
+  const fake = fakeVscode();
+  const ext = loadExtension(fake);
+  const ctx = makeContext();
+  ctx.store['focusThief.stats'] = { coins: 1200, heists: 0, totalFocusSec: 0, streak: 0, lastDay: null, sessions: [], loot: {} };
+  const ctl = ext.activate(ctx);
+  const wv = fake.openView().webview;
+  wv.send({ type: 'ready' });
+  const init = last(wv.sent, 'init');
+  assert.ok(init.catalog.skins.length > 10);
+  assert.equal(init.progress.balance, 1200);
+  assert.deepEqual(init.progress.shop.owned, ['classic', 'museum']);
+
+  wv.send({ type: 'buy', id: 'ninja' });
+  wv.send({ type: 'buy', id: 'nightmarket' });
+  wv.send({ type: 'buy', id: 'boba' });
+  wv.send({ type: 'buy', id: 'lockpick' });
+  wv.send({ type: 'buy', id: 'earplugs' }); // VS Code 沒有麥克風，買不了
+  wv.send({ type: 'buy', id: 'gold' });     // 800，錢不夠
+  let p = last(wv.sent, 'progress').progress;
+  assert.equal(p.shop.equipped, 'ninja');
+  assert.equal(p.shop.map, 'nightmarket');
+  assert.equal(p.shop.bag.boba, 1);
+  assert.equal(p.shop.bag.lockpick, 1);
+  assert.equal(p.shop.bag.earplugs, 0);
+  assert.ok(!p.shop.owned.includes('gold'));
+  assert.equal(p.balance, 1200 - 180 - 250 - 50 - 40);
+  wv.send({ type: 'equip', id: 'classic' });
+  assert.equal(last(wv.sent, 'progress').progress.shop.equipped, 'classic');
+  wv.send({ type: 'equip', id: 'gold' }); // 沒買過不能換
+  assert.equal(last(wv.sent, 'progress').progress.shop.equipped, 'classic');
+
+  // 開場：背包裡的道具各帶一個，開鎖器可以按
+  wv.send({ type: 'start', minutes: 1, mode: 'demo' });
+  const start = last(wv.sent, 'start');
+  assert.deepEqual(start.carried, ['lockpick', 'boba']);
+  assert.equal(ctx.store['focusThief.shop'].bag.boba, 0);
+  advance(t, 1000);
+  assert.equal(last(wv.sent, 'state').snap.hud.lockpicks, 1);
+  wv.send({ type: 'buy', id: 'scarf' }); // 行動中不能買
+  assert.ok(!ctx.store['focusThief.shop'].owned.includes('scarf'));
+  wv.send({ type: 'lockpick' });
+  assert.ok(wv.sent.some(m => m.type === 'event' && m.name === 'lockpick'));
+  advance(t, 200);
+  assert.equal(last(wv.sent, 'state').snap.hud.lockpicks, 0);
+
+  for (let i = 0; i < 120 && ctl.screen === 'game'; i++) advance(t, 1000);
+  const res = last(wv.sent, 'result').result;
+  assert.equal(res.success, true);
+  assert.ok(res.achievements.some(a => a.id === 'first-heist'));
+  assert.match(res.items, /備用開鎖器（用掉 1 支）/);
+  assert.match(res.items, /沒用到：半糖少冰珍奶/);
+  assert.ok(ctx.store['focusThief.achievements']['first-heist']);
+  assert.match(fake.created.info.at(-1), /解鎖成就「初次得手」/);
+  p = last(wv.sent, 'progress').progress;
+  assert.ok(p.achievements['first-heist']);
+  assert.equal(Object.keys(p.loot).length, 1);
+  assert.equal(p.balance, 1200 + res.coins - 520);
+
+  // 散財童子：買下去的當下就解鎖，跳通知
+  ctx.store['focusThief.stats'].coins = 5000;
+  wv.send({ type: 'back' });
+  wv.send({ type: 'buy', id: 'gold' });
+  const toast = last(wv.sent, 'achievements');
+  assert.ok(toast.list.some(a => a.id === 'spender'));
+  for (const d of ctx.subscriptions) d.dispose?.();
 });

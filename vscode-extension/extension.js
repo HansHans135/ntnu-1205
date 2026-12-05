@@ -2,6 +2,8 @@
 // 遊戲規則（out/engine.cjs，從網頁版 src/game/engine.js 轉出來）跑在這裡，所以側邊欄收起來也會繼續算；
 // 側邊欄與大畫面的 webview（media/webview.js）只負責畫。
 // 分心偵測：離開 VS Code 太久、太久沒動編輯器（lib/watch.js）；本機 git commit 換鑰匙（lib/commits.js）。
+// 黑市、成就、寶物庫：規則用網頁版的 shop／achievements／loot（out/*.cjs），VS Code 版的差異在 lib/progress.js；
+// 存檔都在 globalState，跟網頁版的 localStorage 分開。
 const vscode = require('vscode');
 const { createEngine } = require('./out/engine.cjs');
 const { rollLoot, LOOT } = require('./out/loot.cjs');
@@ -9,9 +11,13 @@ const { FocusWatcher } = require('./lib/watch.js');
 const S = require('./lib/session.js');
 const { watchCommits } = require('./lib/commits.js');
 const { renderHtml, makeNonce } = require('./lib/html.js');
+const shopLib = require('./out/shop.cjs');
+const P = require('./lib/progress.js');
 
 const PREFS_KEY = 'focusThief.prefs';
 const STATS_KEY = 'focusThief.stats';
+const SHOP_KEY = 'focusThief.shop';
+const ACHV_KEY = 'focusThief.achievements';
 const PRESETS = [1, 5, 15, 25, 50]; // 命令面板的選項；側邊欄還可以自己輸入 1～180
 const MODES = ['vscode', 'demo'];
 const TICK_MS = 100;
@@ -30,6 +36,7 @@ class Controller {
     this.ticks = 0;
     this.restState = null;    // 休息中：{ total, endsAt, done }
     this.restTimer = null;
+    this.carried = [];        // 這場帶上場的道具 id
     this.watcher = new FocusWatcher({ focused: vscode.window.state.focused });
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     this.status.command = 'focusThief.show';
@@ -46,7 +53,6 @@ class Controller {
       leaveGraceSec: num(c.get('leaveGraceSeconds', 90), 90, 10),
       idleMin: num(c.get('idleMinutes', 5), 5, 1),
       countCommits: c.get('countCommits', true) !== false,
-      map: String(c.get('map', 'museum') || 'museum'),
     };
     this.watcher.setOptions({ leaveGraceSec: this.config.leaveGraceSec, idleSec: this.config.idleMin * 60 });
     this.broadcast({ type: 'settings', settings: this.config });
@@ -78,6 +84,60 @@ class Controller {
 
   lobbyStats() {
     return S.lobbyStats(this.stats, LOOT.length);
+  }
+
+  get shop() {
+    return shopLib.normalize(this.ctx.globalState.get(SHOP_KEY));
+  }
+
+  get unlocked() {
+    const u = this.ctx.globalState.get(ACHV_KEY, {});
+    return u && typeof u === 'object' ? u : {};
+  }
+
+  // 給 webview 的黑市／收藏狀態：可用金幣、擁有的東西、背包、寶物庫、成就
+  progress() {
+    const shop = this.shop;
+    const stats = this.stats;
+    return {
+      shop: { owned: shop.owned, equipped: shop.equipped, map: shop.map, bag: shop.bag, spent: shop.spent },
+      balance: shopLib.balance(stats.coins, shop),
+      loot: stats.loot,
+      achievements: this.unlocked,
+    };
+  }
+
+  pushProgress() {
+    this.broadcast({ type: 'progress', progress: this.progress() });
+  }
+
+  // 檢查成就並存檔，回傳這次新解鎖的
+  checkAchievements(ctx) {
+    const stats = this.stats;
+    const r = P.unlock({ stats, shop: this.shop, lootCount: Object.keys(stats.loot).length, ...ctx }, this.unlocked);
+    if (r.fresh.length) this.ctx.globalState.update(ACHV_KEY, r.unlocked);
+    return r.fresh;
+  }
+
+  announce(fresh) {
+    if (!fresh.length) return;
+    this.broadcast({ type: 'achievements', list: fresh });
+  }
+
+  buy(id) {
+    if (P.SKIP_ITEMS.includes(id)) return false;
+    const r = shopLib.buy(this.shop, this.stats.coins, id);
+    if (!r.ok) return false;
+    this.ctx.globalState.update(SHOP_KEY, r.shop);
+    this.pushProgress();
+    this.announce(this.checkAchievements({ shop: r.shop }));
+    return true;
+  }
+
+  equip(id) {
+    const shop = shopLib.equip(this.shop, id);
+    this.ctx.globalState.update(SHOP_KEY, shop);
+    this.pushProgress();
   }
 
   // ── webview：側邊欄與大畫面 ──
@@ -175,6 +235,15 @@ class Controller {
       case 'rest-skip':
         this.finishRest(true);
         break;
+      case 'buy':
+        if (!this.running) this.buy(m.id);
+        break;
+      case 'equip':
+        if (!this.running) this.equip(m.id);
+        break;
+      case 'lockpick':
+        if (this.running) this.engine.useLockpick();
+        break;
     }
   }
 
@@ -192,6 +261,9 @@ class Controller {
       result: this.result,
       rest: this.restInfo(),
       audioOwner: this.audioOwner(entry),
+      catalog: P.catalog(),
+      progress: this.progress(),
+      carried: running ? this.carried : [],
     };
   }
 
@@ -212,7 +284,11 @@ class Controller {
     this.result = null;
     this.screen = 'game';
     this.watcher.reset(now);
-    this.engine = createEngine({ goalSec: minutes * 60, mode });
+    // 背包裡每種道具各帶一個上場（跟網頁版一樣）
+    const loadout = shopLib.takeLoadout(this.shop);
+    this.ctx.globalState.update(SHOP_KEY, loadout.shop);
+    this.carried = loadout.ids;
+    this.engine = createEngine({ goalSec: minutes * 60, mode, perks: loadout.perks });
     this.engine.on((type, data) => this.onEngineEvent(type, data));
     this.lastTick = now;
     this.ticks = 0;
@@ -224,7 +300,8 @@ class Controller {
         .then(stop => { if (this.engine === engine && this.running) this.stopCommits = stop; else stop(); })
         .catch(() => {});
     }
-    this.broadcast({ type: 'start', mode, minutes });
+    this.broadcast({ type: 'start', mode, minutes, carried: loadout.ids, used: loadout.used });
+    this.pushProgress();
     this.pushState();
     this.updateStatus();
     return true;
@@ -263,8 +340,12 @@ class Controller {
     const item = success ? rollLoot({ focusSec: s.focusSec, caught: s.caught }) : null;
     const { stats, streakUp, isNewLoot } = S.applyResult(this.stats, r, { lootId: item?.id });
     this.ctx.globalState.update(STATS_KEY, stats);
+    const now = new Date();
+    const achievements = this.checkAchievements({ s, stats, hour: now.getHours(), day: now.getDay(), carried: this.carried, lootCount: Object.keys(stats.loot).length });
     this.result = {
       ...r,
+      achievements,
+      items: this.carried.length ? shopLib.itemSummary(this.carried, s) : '',
       streakUp,
       streak: S.currentStreak(stats),
       loot: item && { id: item.id, name: item.name, desc: item.desc, kind: item.kind, rarity: item.rarity, filter: item.filter, isNew: isNewLoot },
@@ -272,10 +353,12 @@ class Controller {
     this.screen = 'result';
     this.pushState();
     this.broadcast({ type: 'result', result: this.result, stats: this.lobbyStats() });
+    this.pushProgress();
     this.updateStatus();
+    const achv = achievements.length ? `，解鎖成就${achievements.map(a => `「${a.name}」`).join('')}` : '';
     if (success) {
-      vscode.window.showInformationMessage(`專注小偷：金庫已開啟！+${r.coins} 金幣${item ? `，抽到「${item.name}」` : ''}`);
-    }
+      vscode.window.showInformationMessage(`專注小偷：金庫已開啟！+${r.coins} 金幣${item ? `，抽到「${item.name}」` : ''}${achv}`);
+    } // 失敗／撤退不跳通知，解鎖的成就在結算畫面上看得到
   }
 
   abort() {

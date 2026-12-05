@@ -107,6 +107,37 @@ export function takeLoadout(shop) {
   return { shop: { ...shop, bag }, perks, used, ids };
 }
 
+// 結算：這場帶了哪些道具、各自派上什麼用場（網頁版和 VS Code 版共用）。s 是 engine 的 state
+const mmss = sec => {
+  sec = Math.max(0, Math.floor(sec));
+  return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+};
+export function itemSummary(ids, s) {
+  const fmt = mmss;
+  const did = {
+    lockpick: () => s.lockpicksUsed > 0 && `用掉 ${s.lockpicksUsed} 支`,
+    decoy: () => s.decoysUsed > 0 && `擋下 ${s.decoysUsed} 次`,
+    curry: () => s.curryUsed > 0 && `打暈 ${s.curryKnocked} 位警衛`,
+    boba: () => s.bobaUsed > 0 && '擋下 1 位增援',
+    badge: () => s.badgeSaved >= 1 && `少退 ${fmt(s.badgeSaved)}`,
+    energy: () => s.flowCount > 0 && `${fmt(s.flowAt)} 就進入心流`,
+    jacket: () => s.jacketUsed > 0 && `替你佔位 ${s.jacketUsed} 次`,
+    earplugs: () => s.distractSec.noise > 0 && '噪音懷疑度減半',
+    box: () => s.boxSec >= 1 && `在紙箱裡冷靜 ${fmt(s.boxSec)}`,
+    snack: () => s.maxGuards > 1 && '增援警衛變乖了',
+    glowstick: () => s.flowSec >= 1 && `心流金幣 +${Math.round(s.flowBonus * 100)}%`,
+    luckycat: () => s.coins > 0 && `金幣 +${Math.round(s.coinBoost * 100)}%`,
+  };
+  const name = id => ITEMS.find(i => i.id === id)?.name ?? id;
+  const used = [], idle = [];
+  for (const id of ids) {
+    const r = did[id]?.();
+    if (r) used.push(`${name(id)}（${r}）`);
+    else idle.push(name(id));
+  }
+  return [used.length ? `派上用場：${used.join('、')}` : '', idle.length ? `沒用到：${idle.join('、')}` : ''].filter(Boolean).join('\n'); // 兩種各一行（CSS pre-line）
+}
+
 export const skinLook = id => (SKINS.find(k => k.id === id) || SKINS[0]).look;
 
 export function loadShop() {

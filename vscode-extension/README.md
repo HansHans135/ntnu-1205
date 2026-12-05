@@ -11,7 +11,11 @@
 2. 選專注時間、休息時間和偵測方式，按「開始行動」。時間除了按鈕，也可以在「自訂」欄直接輸入分鐘數（專注 1～180、休息 1～60）。
 3. 回去寫程式。小偷會自己前進，最下面的狀態列會顯示進度與懷疑度，側邊欄收起來也會繼續算。
 4. 專注時間到就打開金庫：拿金幣、抽一件戰利品。
-5. 按「休息 N 分鐘」進安全屋：屋頂上喝茶的小偷、跟著圓圈呼吸，狀態列倒數，時間到會跳通知，可以直接開始下一場。
+5. 大廳的三個入口：
+   - **黑市**：用金幣買小偷外觀、地圖和道具。外觀和地圖買了永久擁有、可以隨時換；道具是消耗品，下一場開始時背包裡每種各帶一個上場（例如 EX咖哩棒、半糖少冰珍奶、替身玩偶）。開鎖器在行動中按畫面下方的按鈕使用。
+   - **成就**：網頁版的成就（拿掉鏡頭、手機、67 手勢、通緝令這些 VS Code 做不到的），加上 VS Code 才有的「黏在編輯器上」「提交狂魔」「博物館館長」等。
+   - **寶物庫**：收集到的寶物，點一下看大圖。
+6. 按「休息 N 分鐘」進安全屋：屋頂上喝茶的小偷、跟著圓圈呼吸，狀態列倒數，時間到會跳通知，可以直接開始下一場。
 
 也可以從命令面板（⇧⌘P／Ctrl+Shift+P）執行 **專注小偷：開始行動**（可以選「自訂…」輸入分鐘數），或用 **專注小偷：在編輯器開大畫面** 開一個大的遊戲畫面。
 
@@ -36,12 +40,11 @@
 | `focusThief.leaveGraceSeconds` | 90 | 離開 VS Code 幾秒內不算分心 |
 | `focusThief.idleMinutes` | 5 | 幾分鐘完全沒動算發呆 |
 | `focusThief.countCommits` | 開 | commit 換鑰匙 |
-| `focusThief.map` | 午夜美術館 | 潛入的地圖（只換外觀） |
 
 ## 隱私
 
 只看「VS Code 視窗有沒有在最前面」和「編輯器有沒有在動」，不讀你的程式碼內容、不錄影、不錄音、不上傳任何東西。
-戰績（金幣、成功次數、連續天數、戰利品）存在 VS Code 裡，跟網頁版的瀏覽器紀錄分開。
+戰績（金幣、成功次數、連續天數、戰利品）、黑市購買紀錄和成就都存在 VS Code 裡，跟網頁版的瀏覽器紀錄分開。
 
 ## 安裝
 
@@ -52,11 +55,13 @@
 
 - 用 VS Code 打開 `vscode-extension/` 資料夾，按 F5：會先跑 `node build.mjs`，再開一個載入這個擴充套件的新視窗。
 - `build.mjs` 會把網頁版的 `src/game/render.js`、`maps.js`、`chatter.js`、`rest.js`、`src/audio/music.js` 複製到 `media/game/`，
-  並把 `src/game/engine.js`、`src/services/loot.js` 轉成 CommonJS 放到 `out/`。這些是產生出來的檔案（不進 git），要改請改網頁版的原檔。
+  `src/services/item-icons.js`（道具圖示）也一起複製；
+  並把 `src/game/engine.js`、`maps.js`、`src/services/loot.js`、`shop.js`、`achievements.js` 轉成 CommonJS 放到 `out/`。這些是產生出來的檔案（不進 git），要改請改網頁版的原檔。
 - 檔案分工：
   - `extension.js`：擴充主程式（遊戲迴圈、狀態列、命令、把 VS Code 的事件接到偵測器）
   - `lib/watch.js`：分心偵測（純邏輯）
   - `lib/session.js`：畫面快照、狀態列文字、結算與戰績（純函式）
   - `lib/commits.js`：讀本機 git log 算新的 commit
+  - `lib/progress.js`：黑市與成就跟網頁版不一樣的地方（拿掉用不到的、加上 VS Code 才有的成就、給 webview 的商品目錄）
   - `lib/html.js`、`media/webview.js`、`media/webview.css`：側邊欄與大畫面
 - 測試在專案根目錄的 `tests/vscode-extension.test.js`（`node --test tests/*.test.js`）。
