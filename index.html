@@ -27,7 +27,7 @@
         <h1 class="title-zh">專注小偷</h1>
         <p class="title-en">FOCUS THIEF</p>
         <p class="tagline">你越專心，他越接近金庫。</p>
-        <button class="career-chip" id="career-chip" data-action="career" aria-label="犯罪生涯">
+        <button class="career-chip" id="career-chip" data-action="route" aria-label="犯罪生涯">
           <span class="lv mono" id="career-lv">Lv.1</span>
           <span class="career-main">
             <b id="career-rank">見習扒手</b>
@@ -99,7 +99,20 @@
         </div>
 
         <div class="field">
-          <div class="field-label"><span class="num">03</span>commit 鑰匙<small>選填</small></div>
+          <div class="field-label"><span class="num">03</span>休息時間<small>開完金庫後在安全屋休息多久</small></div>
+          <div class="durations rest-durations">
+            <button data-rest="1">1</button>
+            <button data-rest="3">3</button>
+            <button data-rest="5">5</button>
+            <button data-rest="10">10</button>
+            <button data-rest="15">15</button>
+            <button data-rest="20">20</button>
+            <span class="unit">分鐘</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-label"><span class="num">04</span>commit 鑰匙<small>選填</small></div>
           <label class="input">
             <span>GitHub repo</span>
             <input id="repo" placeholder="owner/name" autocomplete="off" spellcheck="false" />
@@ -310,6 +323,24 @@
           <button class="btn" data-action="again">再潛入一次</button>
           <button class="btn ghost" data-action="home">回到首頁</button>
         </div>
+      </div>
+    </section>
+
+    <!-- 行動路線：可以上下滑動的關卡地圖 -->
+    <section class="screen" id="screen-route">
+      <div class="route-wrap">
+        <header class="route-head">
+          <div class="route-banner" id="route-banner">
+            <span class="mono" id="route-banner-sub">CHAPTER 1</span>
+            <b id="route-banner-title">街頭新手</b>
+          </div>
+          <div class="route-lv"><span class="lv mono" id="route-lv">Lv.1</span><span id="route-rank">見習扒手</span></div>
+          <button class="icon-btn" data-action="home" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </header>
+        <div class="route-scroll" id="route-scroll">
+          <div class="route-map" id="route-map"></div>
+        </div>
+        <div class="route-pop" id="route-pop" hidden></div>
       </div>
     </section>
 

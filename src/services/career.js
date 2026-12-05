@@ -54,6 +54,14 @@ export const STAGES = [
   { id: 'vault', name: '中央金庫', desc: '最後一關：五十分鐘、零被抓、心流二十分鐘。', req: { min: 50, caught: 0, flow: 20 }, reward: 300 },
 ];
 
+// 章節：路線地圖上的分段標題，每章最後有一個寶箱（整章打完就打開）
+export const CHAPTERS = [
+  { name: '街頭新手', sub: '先從小地方練手', from: 0, to: 2 },
+  { name: '名門豪宅', sub: '保全越來越嚴', from: 3, to: 6 },
+  { name: '傳說之地', sub: '只有真正專注的人才進得去', from: 7, to: 9 },
+];
+export const chapterOf = i => CHAPTERS.findIndex(c => i >= c.from && i <= c.to);
+
 // 條件逐條列出，給簡報和結算畫面用；demo 模式不看時間條件（Demo 只能玩 1～5 分鐘）
 export function stageChecks(stage, s = null, { demo = false } = {}) {
   const r = stage.req;
