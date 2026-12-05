@@ -46,9 +46,16 @@ export function relicRarity(stats, random = Math.random) {
   return r < o.legendary ? 'legendary' : r < o.legendary + o.rare ? 'rare' : 'common';
 }
 
-export function newRelic({ key, name, desc, image, hash, rarity, source, style }, now = new Date()) {
+// photo：原始照片（512px JPEG），重新鑑定時要用
+export function newRelic({ key, name, desc, image, photo, hash, rarity, source, style }, now = new Date()) {
   const at = now.toISOString();
-  return { id: `r${now.getTime()}`, key: key || 'mystery', name, desc, image, hashes: hash ? [hash] : [], rarity, source, style, count: 1, first: at, last: at };
+  return { id: `r${now.getTime()}`, key: key || 'mystery', name, desc, image, photo, hashes: hash ? [hash] : [], rarity, source, style, count: 1, first: at, last: at };
+}
+
+// 重新鑑定後認出是另一件收藏：次數和照片指紋併過去
+export function mergeRelic(into, from, now = new Date()) {
+  const hashes = [...new Set([...(into.hashes || []), ...(from.hashes || [])])].slice(-8);
+  return { ...into, count: (into.count || 1) + (from.count || 1), last: now.toISOString(), hashes };
 }
 
 // 同一類東西再拿到一次：×1，順便記住這張照片的雜湊，之後同一張就不用再問 AI
@@ -216,6 +223,7 @@ export async function claimRelic({ photo, style, stats, onStage = () => {} }) {
   const relic = newRelic({
     ...(info?.name ? info : offlineInfo()),
     image: image || await photoBadge(photo.image),
+    photo: photo.image,
     hash: photo.hash,
     rarity: relicRarity(stats),
     source: image ? 'ai' : 'photo',
@@ -223,4 +231,42 @@ export async function claimRelic({ photo, style, stats, onStage = () => {} }) {
   });
   await saveRelic(relic);
   return { relic, isNew: true, via: info ? 'new' : 'offline' };
+}
+
+// 舊的收藏沒存原始照片：把收藏圖鋪在深色底上轉成 JPEG 將就用
+async function relicPhoto(r) {
+  if (r.photo) return r.photo;
+  const img = await loadImage(r.image);
+  const c = document.createElement('canvas');
+  c.width = c.height = PHOTO;
+  const g = c.getContext('2d');
+  g.fillStyle = '#20232b';
+  g.fillRect(0, 0, PHOTO, PHOTO);
+  g.drawImage(img, 0, 0, PHOTO, PHOTO);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+// 重新鑑定一件收藏（離線鑑定的、或不滿意名字）：回傳 { relic, merged, ok }
+// AI 認出是另一件收藏就併過去（這件刪掉）；不然換名字和說明，有新圖就換圖。次數和稀有度不變
+export async function reidentifyRelic(r, onStage = () => {}) {
+  const photo = await relicPhoto(r);
+  const list = (await listRelics()).filter(x => x.id !== r.id);
+  onStage('identify');
+  const info = await fetchRelic({ image: photo, style: r.style, known: knownList(list) });
+  if (!info) return { relic: r, merged: false, ok: false };
+  const hit = info.match && list.find(x => x.id === info.match);
+  if (hit) {
+    const relic = mergeRelic(hit, r);
+    await saveRelic(relic);
+    await deleteRelic(r.id);
+    return { relic, merged: true, ok: true };
+  }
+  let image = null;
+  if (info.image) {
+    onStage('draw');
+    image = await cutoutWhite(info.image).catch(() => null);
+  }
+  const relic = { ...r, key: info.key || r.key, name: info.name || r.name, desc: info.desc || r.desc, photo, ...(image ? { image, source: 'ai' } : {}) };
+  await saveRelic(relic);
+  return { relic, merged: false, ok: true };
 }

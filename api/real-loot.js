@@ -90,9 +90,10 @@ export default async function handler(req, res) {
       messages: [{ role: 'user', content: [{ type: 'text', text: relicPrompt(style) }, { type: 'image_url', image_url: { url: image } }] }],
     }, 90000);
     const out = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-    if (!out?.startsWith('data:image/')) return send(res, 502, { error: 'no image', ...info });
+    if (!out?.startsWith('data:image/')) return send(res, 200, { error: 'no image', ...info });
     return send(res, 200, { ...info, image: out, model: data.model });
   } catch (e) {
-    return send(res, 502, { error: String(e.message || e), ...info });
+    // 生圖失敗還是回 200：前面有 Cloudflare 的話 5xx 的內容會被換成它的錯誤頁，前端就拿不到 AI 取好的名字
+    return send(res, 200, { error: String(e.message || e), ...info });
   }
 }

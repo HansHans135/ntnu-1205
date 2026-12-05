@@ -17,7 +17,7 @@ import { reportPayload, fetchReport } from './services/report.js';
 import { startCommitWatcher } from './services/github.js';
 import { fetchWanted, posterContext, stampArrest } from './services/wanted.js';
 import { savePoster, listPosters, deletePoster, countPosters } from './services/gallery.js';
-import { RELIC_MIN_FOCUS, prepPhoto, claimRelic, listRelics, deleteRelic } from './services/relics.js';
+import { RELIC_MIN_FOCUS, prepPhoto, claimRelic, listRelics, deleteRelic, reidentifyRelic } from './services/relics.js';
 import { ACHIEVEMENTS, loadAchievements, unlockAchievements } from './services/achievements.js';
 import QRCode from 'qrcode';
 
@@ -551,6 +551,10 @@ function openPosterView(entry, fromGallery = false) {
   $('#poster-share').hidden = !navigator.canShare;
   $('#poster-delete').hidden = !fromGallery;
   $('#poster-view').classList.toggle('square', !!entry.relic);
+  const reid = $('#relic-reid');
+  reid.hidden = !entry.relic;
+  reid.disabled = false;
+  reid.textContent = '重新鑑定';
   $('#poster-view').hidden = false;
 }
 
@@ -1149,9 +1153,26 @@ function renderRelics(list) {
     card.querySelector('b').textContent = r.name;
     card.querySelector('.rar').textContent = `${rar.name} · ×${r.count}`;
     card.querySelector('p').textContent = r.desc;
-    card.addEventListener('click', () => openPosterView({ id: r.id, kind: 'relic', image: r.image, relic: true }, true));
+    card.addEventListener('click', () => openPosterView({ id: r.id, kind: 'relic', image: r.image, relic: r }, true));
     grid.append(card);
   }
+}
+
+// 檔案室裡重新鑑定正在看的那件收藏
+async function reidentifyViewing() {
+  const r = viewing?.relic;
+  const btn = $('#relic-reid');
+  if (!r || btn.disabled) return;
+  btn.disabled = true;
+  btn.textContent = '鑑定中…';
+  const out = await reidentifyRelic(r, st => { btn.textContent = st === 'draw' ? '繪製中…' : '鑑定中…'; });
+  btn.disabled = false;
+  btn.textContent = out.ok ? (out.merged ? `原來是「${out.relic.name}」，已合併 ×${out.relic.count}` : `鑑定完成：${out.relic.name}`) : '鑑定失敗，稍後再試';
+  if (out.ok && viewing?.relic === r) {
+    viewing = { ...viewing, id: out.relic.id, image: out.relic.image, relic: out.relic };
+    $('#poster-view-img').src = $('#poster-download').href = out.relic.image;
+  }
+  renderRelics(await listRelics());
 }
 
 function renderAchievements() {
@@ -1783,6 +1804,7 @@ const actions = {
   'poster-close': () => { $('#poster-view').hidden = true; },
   'poster-delete': removeViewing,
   'relic-camera': () => openRelicCam(),
+  'relic-reidentify': reidentifyViewing,
   'relic-snap': snapRelic,
   'relic-cam-close': closeRelicCam,
   qr: toggleQr,

@@ -205,6 +205,17 @@ test('real-loot 認出同類就不生圖；新東西才呼叫圖片模型', asyn
     assert.equal(calls[1].image_config.aspect_ratio, '1:1');
     assert.match(calls[1].messages[0].content[0].text, /Cut out/);
 
+    // 生圖失敗（例如額度不足 402）還是回 200 帶名字，免得被 Cloudflare 換成錯誤頁
+    globalThis.fetch = async (url, opts) => JSON.parse(opts.body).modalities
+      ? new Response('{}', { status: 402 })
+      : new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ key: 'monitor', name: '光影秘藏之窗', desc: '亮。', match: null }) } }] }), { status: 200 });
+    res = mockRes();
+    await realLoot(mockReq('POST', { image: JPG }, '/api/real-loot'), res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.json().name, '光影秘藏之窗');
+    assert.equal(res.json().image, undefined);
+    assert.match(res.json().error, /402/);
+
     res = mockRes();
     await realLoot(mockReq('POST', { image: 'data:image/png;base64,AA' }, '/api/real-loot'), res);
     assert.equal(res.statusCode, 400);

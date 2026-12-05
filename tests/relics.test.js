@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { printDistance, findSamePhoto, knownList, relicRarity, newRelic, bumpRelic, offlineInfo, SAME_PHOTO } from '../src/services/relics.js';
+import { printDistance, findSamePhoto, knownList, relicRarity, newRelic, bumpRelic, mergeRelic, offlineInfo, SAME_PHOTO } from '../src/services/relics.js';
 
 const fill = hex => hex.repeat(192);
 test('照片指紋距離：平均每個色值差多少，格式不對當成完全不像', () => {
@@ -50,4 +50,15 @@ test('稀有度沿用戰利品機率；離線鑑定有名字和說明', () => {
   const o = offlineInfo(() => 0);
   assert.equal(o.key, 'mystery');
   assert.ok(o.name && o.desc);
+});
+
+test('重新鑑定認出是另一件：次數相加、照片指紋合併去重，名字用被併入的那件', () => {
+  const a = { id: 'a', name: '不眠者聖杯', count: 3, hashes: [fill('10'), fill('20')] };
+  const b = { id: 'b', name: '可疑的桌上之物', count: 2, hashes: [fill('20'), fill('30')] };
+  const m = mergeRelic(a, b, new Date('2026-12-06T01:00:00Z'));
+  assert.equal(m.id, 'a');
+  assert.equal(m.name, '不眠者聖杯');
+  assert.equal(m.count, 5);
+  assert.deepEqual(m.hashes, [fill('10'), fill('20'), fill('30')]);
+  assert.equal(m.last, '2026-12-06T01:00:00.000Z');
 });
