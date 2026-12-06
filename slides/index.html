@@ -249,7 +249,7 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
 .eng .tbar { height: 10px; background: var(--line); margin: 18px 0; position: relative; }
 .eng .tbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform: scaleX(0); transform-origin: left; background: var(--cold); }
 
-/* ---------- 16 Demo ---------- */
+/* ---------- 17 Demo ---------- */
 .s-demo .rec { font-family: var(--mono); font-size: 26px; letter-spacing: 0.3em; color: var(--red); }
 .s-demo .rec i { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: var(--red); margin-right: 18px; vertical-align: -2px; box-shadow: 0 0 20px var(--red); }
 .s-demo .live { font-family: var(--cond); font-weight: 700; font-size: 250px; line-height: 1; letter-spacing: 0.06em; margin-top: 30px; }
@@ -258,7 +258,7 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
 .steps div b { display: block; font-family: var(--mono); color: var(--amber); font-size: 20px; margin-bottom: 8px; font-weight: 500; letter-spacing: 0.1em; }
 .steps div strong { display: block; font-family: var(--serif); font-weight: 900; font-size: 32px; color: var(--paper); margin-bottom: 6px; }
 
-/* ---------- 17 AI 開發 ---------- */
+/* ---------- 16 AI 開發 ---------- */
 .relay { position: absolute; left: 160px; top: 330px; width: 1600px; height: 260px; }
 .acct { position: absolute; top: 0; width: 440px; height: 260px; padding: 30px 34px; border: 1px solid var(--line-2); background: linear-gradient(180deg, rgba(18, 27, 46, 0.9), rgba(8, 12, 22, 0.9)); transition: border-color 0.4s, box-shadow 0.4s; }
 .acct.lit { border-color: var(--amber); box-shadow: 0 0 60px rgba(240, 196, 106, 0.18), inset 0 0 40px rgba(240, 196, 106, 0.06); }
@@ -575,20 +575,7 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
     </div>
   </section>
 
-  <!-- 16 Demo -->
-  <section class="slide s-demo" data-id="demo" data-notes="切到遊戲。備案：網路或鏡頭出問題就切示範模式，用鍵盤跑同樣流程。">
-    <div class="rec a"><i></i>REC · LIVE</div>
-    <div class="live a">DEMO</div>
-    <div class="steps">
-      <div class="a"><b>01</b><strong>鏡頭模式</strong>拿起手機給鏡頭看，警報響起</div>
-      <div class="a"><b>02</b><strong>手機蓋下</strong>手機掃 QR Code，翻起來就被抓</div>
-      <div class="a"><b>03</b><strong>commit 鑰匙</strong>現場 push，遊戲完全不打擾</div>
-      <div class="a"><b>04</b><strong>打開金庫</strong>AI 旁白念出戰報</div>
-      <div class="a"><b>05</b><strong>休息</strong>安全屋天亮，贓物袋揭曉</div>
-    </div>
-  </section>
-
-  <!-- 17 AI 開發 -->
+  <!-- 16 AI 開發 -->
   <section class="slide s-aidev" data-id="aidev" data-notes="整個作品是三個 Claude Pro 帳號接力寫的：一個帳號額度用完就換下一個。交接靠 repo 裡的 CLAUDE.md 規範跟 devlog，新的 agent 開工先讀最新幾篇 devlog，就能從上一個人停下的地方接著做。">
     <div class="kicker a"><span class="n">14</span>AI 開發</div>
     <h2 class="a">三個 Claude Pro，<em>接力</em>開發</h2>
@@ -607,6 +594,19 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
       <div class="a"><b>04</b><strong>交棒</strong>額度用完換帳號，下一隻讀 devlog 接著做</div>
     </div>
     <div class="aistats a"><span><b>60+</b>commits</span><span><b>50+</b>由 Claude 共同撰寫</span><span><b>40+</b>篇 devlog 交接</span><span><b>24</b>小時</span></div>
+  </section>
+
+  <!-- 17 Demo -->
+  <section class="slide s-demo" data-id="demo" data-notes="切到遊戲。備案：網路或鏡頭出問題就切示範模式，用鍵盤跑同樣流程。">
+    <div class="rec a"><i></i>REC · LIVE</div>
+    <div class="live a">DEMO</div>
+    <div class="steps">
+      <div class="a"><b>01</b><strong>鏡頭模式</strong>拿起手機給鏡頭看，警報響起</div>
+      <div class="a"><b>02</b><strong>手機蓋下</strong>手機掃 QR Code，翻起來就被抓</div>
+      <div class="a"><b>03</b><strong>commit 鑰匙</strong>現場 push，遊戲完全不打擾</div>
+      <div class="a"><b>04</b><strong>打開金庫</strong>AI 旁白念出戰報</div>
+      <div class="a"><b>05</b><strong>休息</strong>安全屋天亮，贓物袋揭曉</div>
+    </div>
   </section>
 
   <!-- 18 結尾 -->
@@ -934,32 +934,47 @@ const boot = () => {
       gsap.to('.live', { keyframes: { x: [0, -10, 8, 0], skewX: [0, 10, -6, 0] }, duration: 0.25, repeat: -1, repeatDelay: 3.5, delay: 3 });
     },
     aidev(s) {
-      // 三個帳號輪流：額度跑滿 → devlog 交棒給下一個，最後全部恢復再來一輪
+      // 三個帳號輪流：額度跑滿 → devlog 交棒給下一個；輪到 C 快用完時 A 剛好恢復，C 再交回 A，一直接力下去
       const accts = $$('.acct', s), bars = accts.map(a => $('.bar i', a)), pct = accts.map(a => $('.q b', a)), sts = accts.map(a => $('.st', a));
       const baton = $('.baton', s), P = accts.map(() => ({ v: 0 }));
       const render = () => P.forEach((p, i) => { bars[i].style.transform = `scaleX(${p.v / 100})`; pct[i].textContent = Math.round(p.v) + '%'; });
       const status = (i, t, c = 'var(--dim)') => () => { sts[i].textContent = t; sts[i].style.color = c; };
       const lit = i => () => accts.forEach((a, j) => a.classList.toggle('lit', i === j));
-      gsap.set(baton, { xPercent: -50 });
-      const tl = gsap.timeline({ repeat: -1, delay: 1, onUpdate: render })
-        .set(P, { v: 0 }).call(() => accts.forEach((_, i) => status(i, '待命')()));
-      accts.forEach((_, i) => {
-        tl.call(lit(i)).call(status(i, '寫程式中', 'var(--cold)'))
-          .to(P[i], { v: 100, duration: 2.4, ease: 'none' })
-          .call(status(i, '額度用完', 'var(--red)'))
-          .fromTo(accts[i], { x: 0 }, { keyframes: { x: [0, -6, 5, -3, 0] }, duration: 0.3 }, '<');
-        if (i < accts.length - 1) {
-          tl.fromTo(baton, { x: 400 + i * 580, opacity: 0 }, { opacity: 1, duration: 0.2 }, '+=0.3')
-            .to(baton, { x: 620 + i * 580, duration: 0.9, ease: 'power2.inOut' })
-            .to(baton, { opacity: 0, duration: 0.2 })
-            .call(status(i, '等額度恢復')).call(lit(i + 1)).call(status(i + 1, '讀 devlog 接手', 'var(--amber-2)'))
-            .to({}, { duration: 0.9 });
+      const cx = i => 220 + i * 580;
+      // 帳號 i 寫程式到額度用完；r 是同時在恢復額度的帳號
+      const turn = (tl, i, r) => {
+        const t = tl.duration();
+        tl.call(lit(i), null, t).call(status(i, '寫程式中', 'var(--cold)'), null, t)
+          .to(P[i], { v: 100, duration: 2.4, ease: 'none' }, t);
+        if (r != null) {
+          tl.call(status(r, '額度恢復中…'), null, t + 0.8)
+            .to(P[r], { v: 0, duration: 1.4, ease: 'power1.inOut' }, t + 0.8)
+            .call(status(r, '額度恢復', 'var(--cold)'), null, t + 2.2);
         }
-      });
-      tl.to({}, { duration: 0.6 }).call(lit(-1))
-        .to(P, { v: 0, duration: 1, ease: 'power2.inOut' })
-        .call(() => accts.forEach((_, i) => status(i, '額度恢復', 'var(--cold)')()))
-        .to({}, { duration: 1 });
+        tl.call(status(i, '額度用完', 'var(--red)'), null, t + 2.4)
+          .fromTo(accts[i], { x: 0 }, { keyframes: { x: [0, -6, 5, -3, 0] }, duration: 0.3 }, t + 2.4);
+      };
+      const pass = (tl, i, j) => {
+        tl.fromTo(baton, { x: cx(i) + (j > i ? 180 : 0), y: 0, opacity: 0 }, { opacity: 1, duration: 0.2 }, '+=0.3');
+        if (j > i) tl.to(baton, { x: cx(j) - 180, duration: 0.9, ease: 'power2.inOut' });
+        else tl.to(baton, { y: -150, duration: 0.35, ease: 'power2.out' })   // C 交回 A：從卡片上方繞回去
+          .to(baton, { x: cx(j), duration: 1, ease: 'power2.inOut' })
+          .to(baton, { y: 0, duration: 0.35, ease: 'power2.in' });
+        tl.to(baton, { opacity: 0, duration: 0.2 })
+          .call(status(i, '等額度恢復')).call(lit(j)).call(status(j, '讀 devlog 接手', 'var(--amber-2)'))
+          .to({}, { duration: 0.9 });
+      };
+      gsap.set(baton, { xPercent: -50 });
+      accts.forEach((_, i) => status(i, '待命')()); render();
+      // 第一輪 A → B → C，之後 C → A → B → C 無限循環（每次都是下一個要接手的帳號在恢復）
+      const cycle = gsap.timeline({ repeat: -1, onUpdate: render });
+      turn(cycle, 2, 0); pass(cycle, 2, 0);
+      turn(cycle, 0, 1); pass(cycle, 0, 1);
+      turn(cycle, 1, 2); pass(cycle, 1, 2);
+      const tl = gsap.timeline({ delay: 1, onUpdate: render });
+      turn(tl, 0); pass(tl, 0, 1);
+      turn(tl, 1); pass(tl, 1, 2);
+      tl.add(cycle);
     },
     end(s) {
       const bolts = $('#bolts', s);
