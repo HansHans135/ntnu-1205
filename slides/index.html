@@ -261,6 +261,7 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
 /* ---------- 16 AI 開發 ---------- */
 .relay { position: absolute; left: 160px; top: 330px; width: 1600px; height: 260px; }
 .acct { position: absolute; top: 0; width: 440px; height: 260px; padding: 30px 34px; border: 1px solid var(--line-2); background: linear-gradient(180deg, rgba(18, 27, 46, 0.9), rgba(8, 12, 22, 0.9)); transition: border-color 0.4s, box-shadow 0.4s; }
+.acct.away, .relay .wire.away { opacity: 0.3; filter: grayscale(1); transition: opacity 0.8s, filter 0.8s; }
 .acct.lit { border-color: var(--amber); box-shadow: 0 0 60px rgba(240, 196, 106, 0.18), inset 0 0 40px rgba(240, 196, 106, 0.06); }
 .acct .tn { font-family: var(--mono); font-size: 16px; letter-spacing: 0.2em; color: var(--dim); }
 .acct h3 { font-family: var(--serif); font-weight: 900; font-size: 48px; margin: 10px 0 0; letter-spacing: 0.04em; }
@@ -576,7 +577,7 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
   </section>
 
   <!-- 16 AI 開發 -->
-  <section class="slide s-aidev" data-id="aidev" data-notes="整個作品是三個 Claude Pro 帳號接力寫的：一個帳號額度用完就換下一個。交接靠 repo 裡的 CLAUDE.md 規範跟 devlog，新的 agent 開工先讀最新幾篇 devlog，就能從上一個人停下的地方接著做。">
+  <section class="slide s-aidev" data-id="aidev" data-notes="整個作品是三個 Claude Pro 帳號接力寫的：一個帳號額度用完就換下一個。交接靠 repo 裡的 CLAUDE.md 規範跟 devlog，新的 agent 開工先讀最新幾篇 devlog，就能從上一個人停下的地方接著做。（動畫跑完一輪後帳號 C 變暗：他去跑馬拉松了，剩兩隻繼續接力，可以順便開個玩笑。）">
     <div class="kicker a"><span class="n">14</span>AI 開發</div>
     <h2 class="a">三個 Claude Pro，<em>接力</em>開發</h2>
     <div class="relay a">
@@ -955,8 +956,8 @@ const boot = () => {
           .fromTo(accts[i], { x: 0 }, { keyframes: { x: [0, -6, 5, -3, 0] }, duration: 0.3 }, t + 2.4);
       };
       const pass = (tl, i, j) => {
-        tl.fromTo(baton, { x: cx(i) + (j > i ? 180 : 0), y: 0, opacity: 0 }, { opacity: 1, duration: 0.2 }, '+=0.3');
-        if (j > i) tl.to(baton, { x: cx(j) - 180, duration: 0.9, ease: 'power2.inOut' });
+        tl.fromTo(baton, { x: cx(i) + (Math.abs(j - i) === 1 ? (j > i ? 180 : -180) : 0), y: 0, opacity: 0 }, { opacity: 1, duration: 0.2 }, '+=0.3');
+        if (Math.abs(j - i) === 1) tl.to(baton, { x: cx(j) + (j > i ? -180 : 180), duration: 0.9, ease: 'power2.inOut' });
         else tl.to(baton, { y: -150, duration: 0.35, ease: 'power2.out' })   // C 交回 A：從卡片上方繞回去
           .to(baton, { x: cx(j), duration: 1, ease: 'power2.inOut' })
           .to(baton, { y: 0, duration: 0.35, ease: 'power2.in' });
@@ -965,15 +966,18 @@ const boot = () => {
           .to({}, { duration: 0.9 });
       };
       gsap.set(baton, { xPercent: -50 });
-      accts.forEach((_, i) => status(i, '待命')()); render();
-      // 第一輪 A → B → C，之後 C → A → B → C 無限循環（每次都是下一個要接手的帳號在恢復）
+      const wireC = $$('.wire', s)[1];
+      const away = on => () => { accts[2].classList.toggle('away', on); wireC.classList.toggle('away', on); };
+      away(false)(); accts.forEach((_, i) => status(i, '待命')()); render();
+      // 第一輪 A → B → C → A，之後 C 去跑馬拉松，剩 A ↔ B 無限接力（每次都是下一個要接手的帳號在恢復）
       const cycle = gsap.timeline({ repeat: -1, onUpdate: render });
-      turn(cycle, 2, 0); pass(cycle, 2, 0);
       turn(cycle, 0, 1); pass(cycle, 0, 1);
-      turn(cycle, 1, 2); pass(cycle, 1, 2);
+      turn(cycle, 1, 0); pass(cycle, 1, 0);
       const tl = gsap.timeline({ delay: 1, onUpdate: render });
       turn(tl, 0); pass(tl, 0, 1);
       turn(tl, 1); pass(tl, 1, 2);
+      turn(tl, 2, 0); pass(tl, 2, 0);
+      tl.call(away(true), null, '-=0.9').call(status(2, '去跑馬拉松了 🏃'), null, '<');
       tl.add(cycle);
     },
     end(s) {
