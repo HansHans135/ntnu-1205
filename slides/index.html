@@ -1,0 +1,1014 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>專注小偷 簡報</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;900&display=swap" rel="stylesheet" />
+<style>
+:root {
+  --ink: #05070d;
+  --navy: #0b1220;
+  --navy-2: #121b2e;
+  --paper: #ebe5d6;
+  --paper-2: #c9c2b2;
+  --dim: #7d8290;
+  --line: rgba(235, 229, 214, 0.14);
+  --line-2: rgba(235, 229, 214, 0.28);
+  --amber: #d9a441;
+  --amber-2: #f0c46a;
+  --red: #e5384a;
+  --cold: #8fb6e8;
+  --serif: 'Noto Serif TC', 'Songti TC', 'PMingLiU', serif;
+  --sans: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  --cond: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: var(--paper); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+body { user-select: none; }
+
+/* 背景層：灰塵、暗角、手電筒 */
+#dust { position: fixed; inset: 0; width: 100%; height: 100%; }
+.bg-glow { position: fixed; inset: 0; background:
+  radial-gradient(1200px 700px at 78% 30%, rgba(143, 182, 232, 0.08), transparent 70%),
+  radial-gradient(900px 600px at 10% 90%, rgba(217, 164, 65, 0.05), transparent 70%),
+  linear-gradient(180deg, #070b14 0%, var(--ink) 100%); }
+#spot { position: fixed; inset: 0; pointer-events: none; z-index: 5; transition: opacity 0.6s;
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 45%), transparent 0, transparent 280px, rgba(2, 3, 7, 0.5) 640px, rgba(2, 3, 7, 0.72) 100%); }
+body.no-spot #spot { opacity: 0; }
+.grain { position: fixed; inset: -50%; pointer-events: none; z-index: 6; opacity: 0.06;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: grain 0.9s steps(4) infinite; }
+@keyframes grain { 0% { transform: translate(0, 0); } 25% { transform: translate(-3%, 2%); } 50% { transform: translate(2%, -3%); } 75% { transform: translate(-2%, -1%); } }
+#flash { position: fixed; inset: 0; z-index: 7; pointer-events: none; opacity: 0; background: radial-gradient(circle, rgba(229, 56, 74, 0.25), rgba(229, 56, 74, 0.55)); }
+
+/* 1920×1080 舞台，依視窗等比縮放 */
+#stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: center; z-index: 2; }
+.slide { position: absolute; inset: 0; padding: 120px 160px 150px; display: none; }
+.slide.on { display: block; }
+
+.kicker { font-family: var(--mono); font-size: 20px; letter-spacing: 0.32em; color: var(--amber); text-transform: uppercase; }
+.kicker .n { color: var(--dim); margin-right: 18px; }
+h2 { font-family: var(--serif); font-weight: 900; font-size: 92px; line-height: 1.15; letter-spacing: 0.06em; margin: 22px 0 0; }
+h2 em, .hl { font-style: normal; color: var(--amber-2); }
+.lead { font-family: var(--serif); font-weight: 600; font-size: 34px; line-height: 1.7; letter-spacing: 0.06em; color: var(--paper-2); margin: 28px 0 0; max-width: 1300px; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.dim { color: var(--dim); }
+.red { color: var(--red); }
+
+/* HUD：底部的潛入進度 */
+.hud { position: absolute; left: 160px; right: 160px; bottom: 56px; height: 40px; z-index: 3; font-family: var(--mono); font-size: 16px; letter-spacing: 0.24em; color: var(--dim); }
+.hud .case { position: absolute; left: 0; top: 0; }
+.hud .count { position: absolute; right: 0; top: 0; color: var(--paper-2); }
+.hud .count b { color: var(--amber); font-weight: 500; }
+.track { position: absolute; left: 380px; right: 230px; top: 9px; height: 2px; background: var(--line); }
+.track .fill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, transparent, var(--amber)); }
+.track .tick { position: absolute; top: -3px; width: 2px; height: 8px; background: var(--line-2); }
+.track .runner { position: absolute; top: -26px; left: 0; width: 18px; margin-left: -9px; }
+.track .vault { position: absolute; right: -36px; top: -14px; width: 28px; height: 28px; border: 2px solid var(--dim); border-radius: 50%; transition: border-color 0.4s, box-shadow 0.4s; }
+.track .vault::after { content: ''; position: absolute; inset: 6px; border: 2px solid currentColor; border-radius: 50%; color: var(--dim); }
+.hud.done .track .vault { border-color: var(--amber); box-shadow: 0 0 24px rgba(240, 196, 106, 0.6); }
+
+#notes { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); width: min(1100px, 92vw); z-index: 20; padding: 18px 24px;
+  background: rgba(8, 12, 22, 0.94); border: 1px solid var(--line-2); font-size: 17px; line-height: 1.7; color: var(--paper); display: none; }
+#notes.on { display: block; }
+#notes small { display: block; font-family: var(--mono); font-size: 12px; letter-spacing: 0.24em; color: var(--amber); margin-bottom: 6px; }
+#help { position: fixed; right: 20px; top: 16px; z-index: 20; font-family: var(--mono); font-size: 12px; letter-spacing: 0.12em; color: var(--dim); opacity: 0.7; }
+#help.hide { display: none; }
+#help kbd { border: 1px solid var(--line-2); padding: 1px 6px; margin: 0 2px; }
+
+/* ---------- 01 封面 ---------- */
+.s-cover .case-no { font-family: var(--mono); font-size: 20px; letter-spacing: 0.3em; color: var(--paper-2); }
+.s-cover .sub { margin-top: 130px; font-family: var(--serif); font-weight: 600; font-size: 30px; letter-spacing: 0.3em; color: var(--amber); }
+.s-cover .title { position: relative; font-family: var(--serif); font-weight: 900; font-size: 300px; line-height: 1; letter-spacing: 0.04em; margin: 20px 0 0 -12px; perspective: 800px; white-space: nowrap; }
+.s-cover .title .ch { display: inline-block; transform-origin: 50% 100%; text-shadow: 0 0 60px rgba(143, 182, 232, 0.15); }
+.s-cover .en { font-family: var(--cond); font-weight: 600; font-size: 52px; letter-spacing: 0.9em; color: var(--paper-2); margin-top: 18px; }
+.s-cover .en span { display: inline-block; }
+.s-cover .tag { font-family: var(--serif); font-weight: 600; font-size: 44px; letter-spacing: 0.16em; margin-top: 60px; }
+.s-cover .team { position: absolute; left: 160px; bottom: 170px; font-family: var(--mono); font-size: 18px; letter-spacing: 0.24em; color: var(--dim); }
+.s-cover .guard { position: absolute; right: 120px; bottom: 150px; width: 820px; height: 760px; }
+
+/* ---------- 02 開場提問 ---------- */
+.s-hook .q { font-family: var(--serif); font-weight: 900; font-size: 120px; line-height: 1.3; letter-spacing: 0.05em; margin-top: 90px; }
+.s-hook .q .line { display: block; overflow: hidden; }
+.s-hook .q .line > span { display: inline-block; }
+.s-hook .phone { position: absolute; right: 260px; top: 230px; width: 300px; height: 600px; border-radius: 46px; border: 3px solid var(--paper-2);
+  background: linear-gradient(160deg, #18233a, #0a0f1a); box-shadow: 0 40px 120px rgba(0, 0, 0, 0.6), 0 0 80px rgba(143, 182, 232, 0.12); }
+.s-hook .phone::before { content: ''; position: absolute; top: 18px; left: 50%; width: 90px; height: 24px; margin-left: -45px; border-radius: 12px; background: #05070d; }
+.s-hook .bubble { position: absolute; left: 20px; right: 20px; padding: 14px 18px; border-radius: 18px; background: rgba(235, 229, 214, 0.92); color: #111; font-size: 22px; font-weight: 500;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4); }
+.s-hook .bubble small { display: block; font-size: 15px; color: #666; font-weight: 400; }
+.s-hook .badge { position: absolute; top: -18px; right: -18px; min-width: 56px; height: 56px; padding: 0 14px; border-radius: 28px; background: var(--red); color: #fff;
+  font: 600 28px/56px var(--mono); text-align: center; box-shadow: 0 0 30px rgba(229, 56, 74, 0.6); }
+
+/* ---------- 03 問題 ---------- */
+.cards { display: grid; gap: 36px; margin-top: 70px; }
+.cards.c3 { grid-template-columns: repeat(3, 1fr); }
+.card { position: relative; padding: 44px 40px; border: 1px solid var(--line-2); background: linear-gradient(180deg, rgba(18, 27, 46, 0.85), rgba(8, 12, 22, 0.85)); }
+.card h3 { font-family: var(--serif); font-weight: 900; font-size: 46px; letter-spacing: 0.06em; margin: 14px 0 0; }
+.card p { font-size: 28px; line-height: 1.65; color: var(--paper-2); margin: 22px 0 0; }
+.card .tag-s { font-family: var(--mono); font-size: 16px; letter-spacing: 0.28em; color: var(--dim); }
+.strike { --k: 0; background: linear-gradient(var(--red), var(--red)) no-repeat 0 56% / calc(var(--k) * 100%) 4px; }
+.s-problem .answer { margin-top: 70px; font-family: var(--serif); font-weight: 900; font-size: 54px; letter-spacing: 0.06em; }
+.s-problem .answer .kicker { display: block; margin-bottom: 18px; }
+
+/* ---------- 04 反轉 ---------- */
+.s-twist { display: none; }
+.s-twist.on { display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+.s-twist .big { perspective: 1200px; font-family: var(--serif); font-weight: 900; font-size: 150px; line-height: 1.2; letter-spacing: 0.06em; }
+.s-twist .big .no { color: var(--amber-2); display: inline-block; text-shadow: 0 0 50px rgba(240, 196, 106, 0.5); }
+.s-twist .lead { text-align: center; max-width: none; font-size: 40px; }
+
+/* ---------- 05 核心循環模擬 ---------- */
+.sim { position: absolute; left: 160px; top: 330px; width: 880px; height: 550px; border: 1px solid var(--line-2); background: #05070d; }
+.sim .shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; visibility: hidden; }
+.sim .shot.on { visibility: visible; }
+.sim .cap { position: absolute; left: 0; bottom: -44px; display: flex; align-items: center; gap: 12px; font-family: var(--mono); font-size: 18px; letter-spacing: 0.16em; color: var(--paper); }
+.sim .cap i { width: 10px; height: 10px; border-radius: 50%; background: var(--red); box-shadow: 0 0 10px var(--red); }
+.meters { position: absolute; left: 1140px; top: 330px; width: 620px; }
+.meter { margin-bottom: 54px; }
+.meter .lab { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 20px; letter-spacing: 0.2em; color: var(--paper-2); }
+.meter .lab b { font-weight: 500; font-size: 40px; color: var(--paper); letter-spacing: 0; }
+.meter .bar { position: relative; height: 14px; margin-top: 14px; background: var(--line); }
+.meter .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform: scaleX(0); transform-origin: left; background: var(--cold); }
+.meter.sus .bar i { background: linear-gradient(90deg, var(--amber), var(--red)); }
+.meter .bar .mark { position: absolute; top: -8px; bottom: -8px; width: 2px; background: var(--paper-2); }
+.status { font-family: var(--cond); font-weight: 600; font-size: 40px; letter-spacing: 0.12em; white-space: nowrap; color: var(--cold); transition: color 0.3s; }
+.status.warn { color: var(--amber-2); }
+.status.bad { color: var(--red); }
+.status.good { color: var(--amber-2); }
+
+/* ---------- 06 規則 ---------- */
+.rules { display: grid; grid-template-columns: 1fr 640px; gap: 100px; margin-top: 60px; }
+.drow { display: grid; grid-template-columns: 360px 1fr 110px; align-items: center; gap: 24px; height: 84px; border-bottom: 1px solid var(--line); font-size: 30px; }
+.drow .b { height: 12px; background: var(--line); position: relative; }
+.drow .b i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform: scaleX(0); transform-origin: left; background: linear-gradient(90deg, var(--amber), var(--red)); }
+.drow.good .b i { background: var(--cold); }
+.drow .v { font-family: var(--mono); font-size: 34px; text-align: right; color: var(--red); }
+.drow.good .v { color: var(--cold); }
+.rule-list { list-style: none; margin: 0; padding: 0; }
+.rule-list li { padding: 20px 0; border-bottom: 1px solid var(--line); font-size: 29px; line-height: 1.5; color: var(--paper-2); }
+.rule-list li b { display: block; font-family: var(--serif); font-weight: 900; font-size: 36px; color: var(--paper); margin-bottom: 4px; letter-spacing: 0.04em; }
+.rule-list li b span { font-family: var(--mono); color: var(--amber); margin-right: 16px; }
+
+/* ---------- 07 手機蓋下 ---------- */
+.s-flip .lead { max-width: 900px; }
+.flipwrap { position: absolute; right: 260px; top: 170px; width: 520px; height: 760px; perspective: 1400px; }
+.table { position: absolute; left: -160px; right: -160px; bottom: 40px; height: 4px; background: linear-gradient(90deg, transparent, var(--line-2), transparent); }
+.fphone { position: absolute; left: 105px; top: 30px; width: 310px; height: 670px; transform-style: preserve-3d; }
+.fphone .face { position: absolute; inset: 0; border-radius: 36px; backface-visibility: hidden; border: 3px solid var(--paper-2); overflow: hidden; background: #05070d; }
+.fphone .face img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.fphone .back { transform: rotateY(180deg); }
+.flip-state { position: absolute; left: 0; right: 0; bottom: -10px; text-align: center; font-family: var(--cond); font-weight: 600; font-size: 40px; letter-spacing: 0.3em; color: var(--cold); }
+.flip-facts { margin-top: 60px; display: grid; gap: 22px; max-width: 900px; }
+.flip-facts div { display: flex; gap: 22px; align-items: baseline; font-size: 28px; color: var(--paper-2); }
+.flip-facts .mono { color: var(--amber); font-size: 22px; min-width: 70px; }
+
+/* ---------- 08 模式 ---------- */
+.modes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 26px; margin-top: 80px; perspective: 1600px; }
+.mode { padding: 40px 30px; min-height: 470px; border: 1px solid var(--line-2); background: linear-gradient(180deg, rgba(18, 27, 46, 0.9), rgba(8, 12, 22, 0.9)); display: flex; flex-direction: column; }
+.mode svg { width: 74px; height: 74px; stroke: var(--amber); fill: none; stroke-width: 1.6; }
+.mode h3 { font-family: var(--serif); font-weight: 900; font-size: 38px; margin: 30px 0 0; letter-spacing: 0.04em; }
+.mode .dev { font-family: var(--mono); font-size: 16px; letter-spacing: 0.2em; color: var(--dim); margin-top: 10px; }
+.mode p { font-size: 25px; line-height: 1.6; color: var(--paper-2); margin: 24px 0 0; }
+
+/* ---------- 09 五個 track ---------- */
+.tracks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; margin-top: 56px; perspective: 1600px; }
+.trk { position: relative; padding: 32px 40px 36px; min-height: 440px; border: 1px solid var(--line-2); background: rgba(10, 15, 26, 0.9); transition: border-color 0.4s, box-shadow 0.4s; }
+.trk .num { font-family: var(--cond); font-weight: 700; font-size: 120px; line-height: 0.9; color: transparent; -webkit-text-stroke: 2px var(--amber); }
+.trk .tn { font-family: var(--mono); font-size: 16px; letter-spacing: 0.2em; color: var(--dim); margin-top: 18px; }
+.trk h3 { font-family: var(--serif); font-weight: 900; font-size: 44px; margin: 10px 0 0; letter-spacing: 0.04em; }
+.trk ul { list-style: none; margin: 22px 0 0; padding: 0; }
+.trk li { position: relative; padding-left: 26px; font-size: 25px; line-height: 1.55; color: var(--paper-2); margin-top: 10px; }
+.trk li::before { content: ''; position: absolute; left: 0; top: 0.72em; width: 10px; height: 2px; background: var(--amber); }
+.also { display: flex; gap: 48px; align-items: baseline; margin-top: 36px; font-size: 26px; color: var(--dim); }
+.also .lab { font-family: var(--mono); font-size: 18px; letter-spacing: 0.24em; color: var(--dim); }
+.also b { font-family: var(--cond); font-weight: 700; font-size: 34px; color: var(--paper-2); margin-right: 12px; }
+.trk.lit { border-color: var(--amber); box-shadow: 0 0 60px rgba(240, 196, 106, 0.18), inset 0 0 40px rgba(240, 196, 106, 0.06); }
+.trk.lit .num { color: var(--amber-2); -webkit-text-stroke: 0; text-shadow: 0 0 30px rgba(240, 196, 106, 0.6); }
+
+/* ---------- 10 commit 鑰匙 ---------- */
+.term { position: absolute; left: 160px; top: 400px; width: 820px; height: 440px; border: 1px solid var(--line-2); background: #04060b; font-family: var(--mono); font-size: 26px; line-height: 1.75; padding: 70px 36px 30px; }
+.term::before { content: '● ● ●'; position: absolute; left: 22px; top: 16px; letter-spacing: 6px; color: var(--dim); font-size: 16px; }
+.term .p { color: var(--amber); }
+.term .ok { color: var(--cold); }
+.term .cur { display: inline-block; width: 14px; height: 28px; background: var(--paper); vertical-align: -4px; animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.keyflow { position: absolute; left: 1060px; top: 400px; width: 700px; }
+.kstep { position: relative; padding: 26px 30px 26px 100px; margin-bottom: 22px; border: 1px solid var(--line); background: rgba(10, 15, 26, 0.85); font-size: 28px; line-height: 1.5; color: var(--paper-2); }
+.kstep b { display: block; font-family: var(--serif); font-weight: 900; font-size: 34px; color: var(--paper); margin-bottom: 4px; }
+.kstep .ic { position: absolute; left: 30px; top: 30px; font-family: var(--mono); font-size: 34px; color: var(--amber); }
+.kstep.reveal { border-color: var(--amber); box-shadow: 0 0 50px rgba(240, 196, 106, 0.15); }
+
+/* ---------- 11 AI ---------- */
+.netsw { position: absolute; right: 160px; top: 140px; font-family: var(--mono); font-size: 22px; letter-spacing: 0.24em; padding: 12px 22px; border: 1px solid var(--cold); color: var(--cold); }
+.netsw.off { border-color: var(--red); color: var(--red); }
+.netsw i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: currentColor; margin-right: 14px; box-shadow: 0 0 12px currentColor; }
+.ai .card { min-height: 460px; }
+.ai .swap { position: relative; height: 170px; margin-top: 30px; border-top: 1px solid var(--line); }
+.ai .swap div { position: absolute; left: 0; right: 0; top: 24px; font-size: 26px; line-height: 1.6; }
+.ai .swap .on-l { color: var(--paper); }
+.ai .swap .off-l { color: var(--amber-2); opacity: 0; }
+.ai .swap small { display: block; font-family: var(--mono); font-size: 15px; letter-spacing: 0.24em; color: var(--dim); margin-bottom: 6px; }
+.s-ai .foot { margin-top: 40px; font-size: 28px; color: var(--paper-2); }
+
+/* ---------- 12 證物牆 ---------- */
+.board { position: absolute; inset: 250px 120px 150px; }
+.pol { position: absolute; width: 400px; padding: 14px 14px 0; background: #e9e3d3; color: #1a1a1a; box-shadow: 0 30px 60px rgba(0, 0, 0, 0.55); }
+.pol img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: #222; }
+.pol figcaption { font-family: var(--serif); font-weight: 900; font-size: 24px; padding: 12px 4px 14px; letter-spacing: 0.06em; }
+.pol::before { content: ''; position: absolute; top: -12px; left: 50%; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ff7a86, var(--red) 60%, #7a0e18); box-shadow: 0 4px 6px rgba(0, 0, 0, 0.5); }
+.pol.tall { width: 200px; }
+.pol.tall img { aspect-ratio: 9 / 16; }
+
+/* ---------- 13 數字 ---------- */
+.nums { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin-top: 70px; border-top: 1px solid var(--line-2); }
+.nums > div { padding: 40px 30px 46px 0; border-bottom: 1px solid var(--line); }
+.nums b { display: block; font-family: var(--cond); font-weight: 700; font-size: 150px; line-height: 1; color: var(--paper); }
+.nums span { display: block; font-size: 28px; color: var(--paper-2); margin-top: 10px; letter-spacing: 0.06em; }
+.nums small { display: block; font-size: 21px; color: var(--dim); margin-top: 8px; line-height: 1.5; }
+
+/* ---------- 14 隱私架構 ---------- */
+.arch { position: absolute; left: 160px; right: 160px; top: 420px; height: 470px; }
+.arch svg { width: 100%; height: 100%; overflow: visible; }
+.arch text { font-family: var(--sans); fill: var(--paper); }
+.s-privacy .quote { font-family: var(--serif); font-weight: 900; font-size: 64px; line-height: 1.35; letter-spacing: 0.05em; margin-top: 24px; }
+
+/* ---------- 15 工程 ---------- */
+.eng { display: grid; grid-template-columns: 1fr 760px; gap: 90px; margin-top: 60px; }
+.eng ul { list-style: none; margin: 0; padding: 0; }
+.eng li { display: grid; grid-template-columns: 60px 1fr; padding: 24px 0; border-bottom: 1px solid var(--line); font-size: 29px; line-height: 1.5; color: var(--paper-2); }
+.eng li .ck { font-family: var(--mono); color: var(--amber); }
+.eng li b { color: var(--paper); font-weight: 700; }
+.eng .term2 { border: 1px solid var(--line-2); background: #04060b; padding: 34px 34px; font-family: var(--mono); font-size: 23px; line-height: 1.8; height: 560px; overflow: hidden; }
+.eng .term2 .ok { color: var(--cold); }
+.eng .term2 .p { color: var(--amber); }
+.eng .tbar { height: 10px; background: var(--line); margin: 18px 0; position: relative; }
+.eng .tbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform: scaleX(0); transform-origin: left; background: var(--cold); }
+
+/* ---------- 16 Demo ---------- */
+.s-demo .rec { font-family: var(--mono); font-size: 26px; letter-spacing: 0.3em; color: var(--red); }
+.s-demo .rec i { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: var(--red); margin-right: 18px; vertical-align: -2px; box-shadow: 0 0 20px var(--red); }
+.s-demo .live { font-family: var(--cond); font-weight: 700; font-size: 250px; line-height: 1; letter-spacing: 0.06em; margin-top: 30px; }
+.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 22px; margin-top: 60px; }
+.steps div { border-top: 3px solid var(--line-2); padding-top: 22px; font-size: 26px; line-height: 1.5; color: var(--paper-2); }
+.steps div b { display: block; font-family: var(--mono); color: var(--amber); font-size: 20px; margin-bottom: 8px; font-weight: 500; letter-spacing: 0.1em; }
+.steps div strong { display: block; font-family: var(--serif); font-weight: 900; font-size: 32px; color: var(--paper); margin-bottom: 6px; }
+
+/* ---------- 17 結尾金庫 ---------- */
+.s-end { display: none; }
+.s-end.on { display: flex; align-items: center; justify-content: center; }
+.vault-glow { position: absolute; left: 50%; top: 46%; width: 1400px; height: 1400px; margin: -700px 0 0 -700px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(240, 196, 106, 0.55), rgba(217, 164, 65, 0.12) 35%, transparent 62%); opacity: 0; }
+.vault-wrap { position: absolute; left: 50%; top: 46%; width: 680px; height: 680px; margin: -340px 0 0 -340px; perspective: 1800px; }
+.vault-door { width: 100%; height: 100%; transform-origin: 0% 50%; }
+.end-text { position: relative; text-align: center; opacity: 0; }
+.end-text .t1 { font-family: var(--serif); font-weight: 900; font-size: 110px; letter-spacing: 0.1em; color: #fff7e6; text-shadow: 0 0 40px rgba(240, 196, 106, 0.6); }
+.end-text .t2 { font-family: var(--cond); font-weight: 600; font-size: 40px; letter-spacing: 0.8em; color: var(--amber-2); margin-top: 26px; }
+.end-text .t3 { font-family: var(--serif); font-weight: 600; font-size: 40px; letter-spacing: 0.2em; color: var(--paper); margin-top: 80px; }
+
+/* 轉場光圈、標題反光、金色粒子 */
+.iris-ring { position: absolute; left: 0; top: 0; width: 4600px; height: 4600px; margin: -2300px 0 0 -2300px; border-radius: 50%; pointer-events: none; z-index: 4; opacity: 0;
+  border: 3px solid var(--amber-2); box-shadow: 0 0 60px rgba(240, 196, 106, 0.7), inset 0 0 60px rgba(240, 196, 106, 0.5); transform: scale(0); }
+.spark { position: absolute; left: 0; top: 0; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--amber-2); box-shadow: 0 0 14px var(--amber-2); pointer-events: none; }
+.kt { display: inline; }
+@media (prefers-reduced-motion: reduce) { .grain { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="dust"></canvas>
+<div class="bg-glow" style="z-index:0"></div>
+<div id="spot"></div>
+<div class="grain"></div>
+<div id="flash"></div>
+<div id="help"><kbd>←</kbd><kbd>→</kbd> 換頁 <kbd>F</kbd> 全螢幕 <kbd>N</kbd> 講稿 <kbd>L</kbd> 手電筒</div>
+
+<div id="stage">
+
+  <!-- 01 封面 -->
+  <section class="slide s-cover" data-id="cover" data-notes="開場不用急著講，讓手電筒掃一下。自我介紹：我們是專注小偷團隊。">
+    <div class="case-no">CASE FILE Nº 1205 · NTNU · HAQUASO</div>
+    <div class="sub">一場不玩才會贏的潛入行動</div>
+    <div class="title"><span class="ch">專</span><span class="ch">注</span><span class="ch">小</span><span class="ch">偷</span></div>
+    <div class="en"><span>F</span><span>O</span><span>C</span><span>U</span><span>S</span>&nbsp;<span>T</span><span>H</span><span>I</span><span>E</span><span>F</span></div>
+    <div class="tag">你越專心，他越接近金庫。</div>
+    <svg class="guard" viewBox="0 0 820 760" aria-hidden="true">
+      <defs>
+        <linearGradient id="coneGrad" x1="1" y1="0" x2="0" y2="0">
+          <stop offset="0" stop-color="#fff6dc" stop-opacity="0.75" />
+          <stop offset="1" stop-color="#fff6dc" stop-opacity="0" />
+        </linearGradient>
+        <radialGradient id="bulb"><stop offset="0" stop-color="#fff" /><stop offset="1" stop-color="#fff" stop-opacity="0" /></radialGradient>
+      </defs>
+      <g class="cone-g"><polygon points="600,330 -60,180 -60,520" fill="url(#coneGrad)" opacity="0.55" /></g>
+      <circle cx="600" cy="330" r="40" fill="url(#bulb)" opacity="0.9" />
+      <g fill="#0e1626" stroke="#8fb6e8" stroke-width="2.5">
+        <rect x="660" y="208" width="66" height="14" rx="3" />
+        <path d="M668 208 q25 -34 52 0z" />
+        <circle cx="694" cy="250" r="27" />
+        <path d="M660 282 h70 l12 170 h-94z" />
+        <path d="M664 300 L604 326 L600 338 L670 322z" />
+        <path d="M668 452 l-10 210 h26 l14 -200z" />
+        <path d="M712 452 l14 210 h26 l-14 -210z" />
+      </g>
+      <line x1="0" y1="700" x2="820" y2="700" stroke="rgba(235,229,214,0.14)" stroke-width="2" />
+    </svg>
+    <div class="team a">按 → 開始潛入</div>
+  </section>
+
+  <!-- 02 開場提問 -->
+  <section class="slide s-hook" data-id="hook" data-notes="拿起自己的手機示範：「大家讀書時，手機是不是都會自己跑到手上？」停一拍讓觀眾笑。">
+    <div class="kicker a"><span class="n">01</span>開場</div>
+    <div class="q">
+      <span class="line"><span>讀書的時候，</span></span>
+      <span class="line"><span>手機是不是都會</span></span>
+      <span class="line"><span class="hl">自己跑到你手上？</span></span>
+    </div>
+    <div class="phone">
+      <div class="badge mono">0</div>
+      <div class="bubble" style="top:90px">有人提到你<small>剛剛</small></div>
+      <div class="bubble" style="top:190px">3 則未讀訊息<small>剛剛</small></div>
+      <div class="bubble" style="top:290px">你追蹤的人發了限時動態<small>1 分鐘前</small></div>
+      <div class="bubble" style="top:390px">為你推薦：15 秒短影片<small>2 分鐘前</small></div>
+    </div>
+  </section>
+
+  <!-- 03 問題 -->
+  <section class="slide s-problem" data-id="problem" data-notes="現有工具都只管「有沒有開 App」或「做完給獎勵」，分心當下沒有後果。">
+    <div class="kicker a"><span class="n">02</span>現有工具的盲點</div>
+    <h2 class="a">分心了，什麼事都<em>不會發生</em>。</h2>
+    <div class="cards c3">
+      <div class="card a"><div class="tag-s">番茄鐘 App</div><h3>只會倒數</h3><p><span class="strike">分心了也沒有任何後果</span>，很容易放著不管。</p></div>
+      <div class="card a"><div class="tag-s">專注 App</div><h3>只看 App</h3><p>只偵測有沒有離開 App，<span class="strike">電腦前滑手機偵測不到</span>。</p></div>
+      <div class="card a"><div class="tag-s">遊戲化學習</div><h3>做完才給</h3><p>任務結束才發獎勵，<span class="strike">過程中沒有即時回饋</span>。</p></div>
+    </div>
+    <div class="answer"><span class="kicker">我們的切入點</span>讓「專注的過程」本身，就是一場有緊張感的遊戲。</div>
+  </section>
+
+  <!-- 04 反轉 -->
+  <section class="slide s-twist" data-id="twist" data-notes="作品最大的記憶點：遊戲進行時你根本沒在玩。">
+    <div class="kicker a">THE TWIST</div>
+    <div class="big">一款<span class="no">不玩</span>才會贏的遊戲</div>
+    <p class="lead a">遊戲進行的時候你根本沒在玩，<span class="hl">你在做正事。</span></p>
+  </section>
+
+  <!-- 05 核心循環 -->
+  <section class="slide s-loop" data-id="loop" data-notes="這是自動播放的模擬：專心→前進；拿手機→懷疑度飆升→被抓退 10%；放下繼續→打開金庫。">
+    <div class="kicker a"><span class="n">03</span>核心循環</div>
+    <h2 class="a">專心＝前進，分心＝<em>被盯上</em>。</h2>
+    <div class="sim a">
+      <img class="shot" data-k="f" src="shots/sneak.jpg" alt="專心潛行的遊戲畫面">
+      <img class="shot" data-k="d" src="shots/distract.jpg" alt="分心時警衛增援的遊戲畫面">
+      <img class="shot" data-k="c" src="shots/caught.jpg" alt="被發現時警報響起的遊戲畫面">
+      <img class="shot" data-k="v" src="shots/vault.jpg" alt="金庫密碼鎖的遊戲畫面">
+      <div class="cap"><i></i><span id="simCap">專心潛行</span></div>
+    </div>
+    <div class="meters a">
+      <div class="meter"><div class="lab">進度 <b id="mP">0%</b></div><div class="bar"><i id="bP"></i></div></div>
+      <div class="meter sus"><div class="lab">懷疑度 <b id="mS">0</b></div><div class="bar"><i id="bS"></i><span class="mark" style="left:50%"></span></div></div>
+      <div class="status" id="simStatus">專心中</div>
+    </div>
+  </section>
+
+  <!-- 06 規則 -->
+  <section class="slide s-rules" data-id="rules" data-notes="分心的種類跟懷疑度。重點：進度＝累積專注秒數，設 25 分鐘就要真的專心 25 分鐘。">
+    <div class="kicker a"><span class="n">04</span>遊戲規則</div>
+    <h2 class="a">進度＝你<em>真的專心</em>的秒數</h2>
+    <div class="rules">
+      <div>
+        <div class="drow a"><span>看手機（鏡頭）</span><span class="b"><i data-w="80"></i></span><span class="v" data-n="24">+0</span></div>
+        <div class="drow a"><span>拿起手機（蓋下模式）</span><span class="b"><i data-w="80"></i></span><span class="v" data-n="24">+0</span></div>
+        <div class="drow a"><span>切到別的 App</span><span class="b"><i data-w="100"></i></span><span class="v" data-n="30">+0</span></div>
+        <div class="drow a"><span>離開座位超過 6 秒</span><span class="b"><i data-w="33"></i></span><span class="v" data-n="10">+0</span></div>
+        <div class="drow a"><span>製造噪音</span><span class="b"><i data-w="27"></i></span><span class="v" data-n="8">+0</span></div>
+        <div class="drow good a"><span>專心</span><span class="b"><i data-w="20"></i></span><span class="v" data-n="-6">0</span></div>
+        <p class="dim a" style="font-size:22px;margin-top:20px;font-family:var(--mono);letter-spacing:.16em">懷疑度 / 每秒</p>
+      </div>
+      <ul class="rule-list">
+        <li class="a"><b><span>50</span>小偷躲起來</b>警衛的手電筒轉過來照</li>
+        <li class="a"><b><span>100</span>被發現</b>警報響起，進度退回 10%</li>
+        <li class="a"><b><span>+1</span>警衛增援</b>每分心一次多一位，最多 5 位，越多越快被抓</li>
+        <li class="a"><b><span>∞</span>心流狀態</b>連續專心，小偷全身發光、配樂多一層旋律</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 07 手機蓋下 -->
+  <section class="slide s-flip" data-id="flip" data-notes="請一位評審掃 QR Code，把手機蓋在桌上，翻起來的瞬間就被抓。">
+    <div class="kicker a"><span class="n">05</span>手機蓋下模式</div>
+    <h2 class="a">手機是最大的誘惑，<br><em>蓋下它</em>就是專心的開始。</h2>
+    <div class="flip-facts">
+      <div class="a"><span class="mono">01</span>把手機螢幕朝下放桌上，小偷開始潛行</div>
+      <div class="a"><span class="mono">02</span>方向感測器偵測拿起、Page Visibility 偵測切 App</div>
+      <div class="a"><span class="mono">03</span>Wake Lock 讓螢幕朝下也不會休眠</div>
+      <div class="a"><span class="mono">04</span>也能當電腦版的遙控感測器：掃 QR Code 就配對</div>
+    </div>
+    <div class="flipwrap">
+      <div class="fphone">
+        <div class="face front"><img src="shots/m-pickup.jpg" alt="手機拿起來被發現的畫面"></div>
+        <div class="face back"><img src="shots/m-facedown.jpg" alt="手機蓋下模式等待蓋下的畫面"></div>
+      </div>
+      <div class="table"></div>
+      <div class="flip-state">專心中</div>
+    </div>
+  </section>
+
+  <!-- 08 模式 -->
+  <section class="slide s-modes" data-id="modes" data-notes="同一套規則、五種玩法，不用安裝。">
+    <div class="kicker a"><span class="n">06</span>跨裝置</div>
+    <h2 class="a">同一個網址，<em>不用安裝</em>。</h2>
+    <div class="modes">
+      <div class="mode"><svg viewBox="0 0 48 48"><rect x="6" y="8" width="36" height="24" rx="2" /><circle cx="24" cy="20" r="5" /><path d="M16 40h16M24 32v8" /></svg>
+        <h3>鏡頭模式</h3><div class="dev">電腦・平板</div><p>辨識手機與人、麥克風偵測噪音，比出 67 手勢當場押走</p></div>
+      <div class="mode"><svg viewBox="0 0 48 48"><rect x="14" y="4" width="20" height="40" rx="4" /><path d="M8 40h32" /></svg>
+        <h3>手機蓋下</h3><div class="dev">手機</div><p>螢幕朝下蓋桌上，拿起來或切 App 就被發現</p></div>
+      <div class="mode"><svg viewBox="0 0 48 48"><rect x="4" y="10" width="26" height="18" rx="2" /><rect x="34" y="14" width="10" height="20" rx="2" /><path d="M30 20h4" stroke-dasharray="2 2" /></svg>
+        <h3>鏡頭＋遙控</h3><div class="dev">電腦＋手機</div><p>手機掃 QR Code 當感測器，自家 HTTP 中繼</p></div>
+      <div class="mode"><svg viewBox="0 0 48 48"><rect x="4" y="14" width="40" height="20" rx="3" /><path d="M10 22h4M18 22h4M26 22h4M34 22h4M12 28h24" /></svg>
+        <h3>示範模式</h3><div class="dev">任何裝置</div><p>按鍵假裝分心，Demo 和現場出包時的備案</p></div>
+      <div class="mode"><svg viewBox="0 0 48 48"><path d="M34 6l8 4v28l-8 4L14 26l-6 5-4-2V19l4-2 6 5z" /><path d="M34 14v20L22 24z" /></svg>
+        <h3>VS Code</h3><div class="dev">編輯器側邊欄</div><p>離開編輯器或發呆算分心，本機 commit 換鑰匙</p></div>
+    </div>
+  </section>
+
+  <!-- 09 五個 track -->
+  <section class="slide s-tracks" data-id="tracks" data-notes="主攻 Track 0、1、2：網頁遊戲本體、commit 鑰匙與 VS Code、鏡頭辨識與 AI 影像。聲音和融入生活也有涵蓋。">
+    <div class="kicker a"><span class="n">07</span>黑客松 Track</div>
+    <h2 class="a">主攻 <em>Track 0・1・2</em></h2>
+    <div class="tracks">
+      <div class="trk"><div class="num">0</div><div class="tn">FOR STARTER</div><h3>網頁遊戲</h3>
+        <ul><li>側視角潛行遊戲，瀏覽器直接玩</li><li>全程式繪圖，沒有圖片素材</li><li>13 張地圖、16 套外觀、10 關路線</li></ul></div>
+      <div class="trk"><div class="num">1</div><div class="tn">BUILD FOR BUILDERS</div><h3>放大開發者</h3>
+        <ul><li>commit 在背景換成鑰匙，快被抓時自動解圍</li><li>不跳通知，不打斷心流</li><li>VS Code 擴充套件：在編輯器裡潛入</li></ul></div>
+      <div class="trk"><div class="num">2</div><div class="tn">PICTURE THIS</div><h3>影像</h3>
+        <ul><li>MediaPipe 在本地辨識手機、人、67 手勢</li><li>AI 通緝令：鏡頭畫面畫成海報</li><li>現實戰利品：拍桌上的東西，AI 鑑定收藏</li></ul></div>
+    </div>
+    <div class="also a"><span class="lab">也涵蓋</span><span><b>3</b>聲音：噪音偵測、依懷疑度即時生成配樂</span><span><b>4</b>融入生活：番茄鐘、連續天數、休息引導</span></div>
+  </section>
+
+  <!-- 10 commit 鑰匙 -->
+  <section class="slide s-commit" data-id="commit" data-notes="現場 push 一個 commit，遊戲完全不打擾；快被抓時鑰匙自動解圍，休息時才揭曉。">
+    <div class="kicker a"><span class="n">08</span>Track 1・Build for Builders</div>
+    <h2 class="a">你寫的 commit，會<em>安靜地</em>保護你</h2>
+    <div class="term a"><div id="termOut"></div></div>
+    <div class="keyflow">
+      <div class="kstep a"><span class="ic">01</span><b>背景偵測，不打擾</b>每 60 秒查一次，不跳通知、不出聲、HUD 不顯示</div>
+      <div class="kstep a"><span class="ic">02</span><b>快被抓時自動用掉</b>懷疑度衝到 90，鑰匙替你引開警衛（−40）</div>
+      <div class="kstep a" id="kReveal"><span class="ic">03</span><b>休息時才揭曉</b>贓物袋：拿到幾把、擋下幾次、打暈幾位警衛</div>
+    </div>
+  </section>
+
+  <!-- 11 AI -->
+  <section class="slide s-ai" data-id="ai" data-notes="三個 AI 功能都有離線備援：沒網路、沒 key、AI 回英文，都自動改用離線版，Demo 不會卡。">
+    <div class="kicker a"><span class="n">09</span>AI 功能</div>
+    <h2 class="a">AI 加料，<em>斷網也照樣玩</em>。</h2>
+    <div class="netsw a" id="netsw"><i></i><span>ONLINE</span></div>
+    <div class="cards c3 ai">
+      <div class="card a"><div class="tag-s">結算</div><h3>行動戰報</h3><p>依這場的數據寫 4～6 句戰報，AI 旁白念出來</p>
+        <div class="swap"><div class="on-l"><small>AI</small>Claude 依數據即興寫戰報</div><div class="off-l"><small>離線備援</small>模板依數據組出戰報</div></div></div>
+      <div class="card a"><div class="tag-s">被抓包</div><h3>通緝令</h3><p>AI 寫罪名、代號、評語，把鏡頭畫面畫成 9:16 海報</p>
+        <div class="swap"><div class="on-l"><small>AI</small>生圖模型畫成通緝海報</div><div class="off-l"><small>離線備援</small>瀏覽器 Canvas 畫離線版</div></div></div>
+      <div class="card a"><div class="tag-s">Track 2</div><h3>現實戰利品</h3><p>拍下桌上的東西，AI 鑑定取名、風格化或摳圖收進收藏櫃</p>
+        <div class="swap"><div class="on-l"><small>AI</small>同類東西認得出來，直接 ×1</div><div class="off-l"><small>離線備援</small>照片裁成圓形、取離線名字</div></div></div>
+    </div>
+    <p class="foot a">伺服器再檢查一次：AI 回了英文就當作失敗，改用離線版。</p>
+  </section>
+
+  <!-- 12 證物牆 -->
+  <section class="slide s-board" data-id="board" data-notes="實際畫面。">
+    <div class="kicker a"><span class="n">10</span>證物</div>
+    <h2 class="a" style="font-size:80px">實際畫面</h2>
+    <div class="board">
+      <figure class="pol" style="left:0;top:20px" data-r="-5"><img src="../docs/screenshots/flow.jpg" alt="心流畫面"><figcaption>心流：小偷全身發光</figcaption></figure>
+      <figure class="pol" style="left:430px;top:-30px" data-r="3"><img src="../docs/screenshots/alarm.jpg" alt="警報畫面"><figcaption>被發現：進度倒退</figcaption></figure>
+      <figure class="pol" style="left:860px;top:-50px" data-r="-2"><img src="../docs/screenshots/result.jpg" alt="結算畫面"><figcaption>打開金庫：AI 戰報</figcaption></figure>
+      <figure class="pol" style="left:1290px;top:-40px" data-r="4"><img src="../docs/screenshots/rest.jpg" alt="休息畫面"><figcaption>安全屋：天亮了</figcaption></figure>
+      <figure class="pol" style="left:60px;top:330px" data-r="3"><img src="../docs/screenshots/shop.jpg" alt="黑市畫面"><figcaption>黑市：外觀、地圖、道具</figcaption></figure>
+      <figure class="pol" style="left:500px;top:350px" data-r="-4"><img src="../docs/screenshots/maps.jpg" alt="地圖總覽"><figcaption>13 張地圖</figcaption></figure>
+      <figure class="pol tall" style="left:960px;top:300px" data-r="5"><img src="../docs/screenshots/mobile.jpg" alt="手機版畫面"><figcaption>手機版</figcaption></figure>
+      <figure class="pol" style="left:1230px;top:330px" data-r="-3"><img src="../docs/screenshots/vscode.jpg" alt="VS Code 擴充套件"><figcaption>VS Code 版</figcaption></figure>
+    </div>
+  </section>
+
+  <!-- 13 數字 -->
+  <section class="slide s-nums" data-id="nums" data-notes="內容深度：讓人每天都想打開。">
+    <div class="kicker a"><span class="n">11</span>讓人每天想打開</div>
+    <h2 class="a">不只一場遊戲，是一段<em>犯罪生涯</em>。</h2>
+    <div class="nums">
+      <div class="a"><b data-n="16">0</b><span>套小偷外觀</span><small>機車騎士、夜市大廚、黃金大盜…</small></div>
+      <div class="a"><b data-n="13">0</b><span>張地圖</span><small>平溪天燈、深海水族館、軌道太空站…</small></div>
+      <div class="a"><b data-n="12">0</b><span>種道具</span><small>EX咖哩棒、半糖少冰珍奶、招財貓…</small></div>
+      <div class="a"><b data-n="36">0</b><span>個成就</span><small>千鈞一髮、斷捨離、現行犯…</small></div>
+      <div class="a"><b data-n="30">0</b><span>件金庫寶物</span><small>翠玉白菜、肉形石、茶葉蛋…</small></div>
+      <div class="a"><b data-n="10">0</b><span>關犯罪路線</span><small>從街角便利商店到中央金庫</small></div>
+      <div class="a"><b data-n="5">0</b><span>位有個性的警衛</span><small>老王貪吃、小陳講冷笑話、阿伯三十年老鳥</small></div>
+      <div class="a"><b data-n="7">0</b><span>種生涯稱號</span><small>見習扒手 → 傳說怪盜</small></div>
+    </div>
+  </section>
+
+  <!-- 14 隱私 -->
+  <section class="slide s-privacy" data-id="privacy" data-notes="強調：辨識全部在瀏覽器裡跑，傳到伺服器的只有結算數字。">
+    <div class="kicker a"><span class="n">12</span>隱私</div>
+    <div class="quote a">鏡頭在看你，<br>但畫面<span class="hl">從沒離開過你的電腦</span>。</div>
+    <div class="arch a">
+      <svg viewBox="0 0 1600 470" aria-hidden="true">
+        <rect x="0" y="10" width="1060" height="450" fill="rgba(143,182,232,0.04)" stroke="#8fb6e8" stroke-dasharray="6 8" />
+        <text x="30" y="56" font-size="22" fill="#8fb6e8" style="font-family:var(--mono);letter-spacing:.2em">你的瀏覽器・全部本地運算</text>
+        <g font-size="28">
+          <rect x="40" y="100" width="250" height="80" fill="#0e1626" stroke="rgba(235,229,214,.3)" /><text x="165" y="150" text-anchor="middle">鏡頭 MediaPipe</text>
+          <rect x="40" y="200" width="250" height="80" fill="#0e1626" stroke="rgba(235,229,214,.3)" /><text x="165" y="250" text-anchor="middle">麥克風音量</text>
+          <rect x="40" y="300" width="250" height="80" fill="#0e1626" stroke="rgba(235,229,214,.3)" /><text x="165" y="350" text-anchor="middle">方向感測器</text>
+          <rect x="420" y="200" width="220" height="80" fill="#0e1626" stroke="#d9a441" /><text x="530" y="250" text-anchor="middle">分心訊號</text>
+          <rect x="770" y="160" width="250" height="160" fill="#0e1626" stroke="#d9a441" stroke-width="2" /><text x="895" y="230" text-anchor="middle" font-weight="700">遊戲引擎</text><text x="895" y="272" text-anchor="middle" font-size="22" fill="#c9c2b2">懷疑度・進度・配樂</text>
+        </g>
+        <g stroke="rgba(235,229,214,.25)" stroke-width="2" fill="none">
+          <path id="p1" d="M290 140 C360 140 360 240 420 240" /><path id="p2" d="M290 240 L420 240" /><path id="p3" d="M290 340 C360 340 360 240 420 240" />
+          <path id="p4" d="M640 240 L770 240" />
+          <path id="p5" d="M1020 240 L1300 240" stroke-dasharray="4 8" />
+        </g>
+        <rect x="1300" y="150" width="300" height="180" fill="#0e1626" stroke="rgba(235,229,214,.3)" />
+        <text x="1450" y="210" text-anchor="middle" font-size="22" fill="#7d8290" style="font-family:var(--mono);letter-spacing:.16em">伺服器 api/</text>
+        <text x="1450" y="258" text-anchor="middle" font-size="28">只收結算數字</text>
+        <text x="1450" y="298" text-anchor="middle" font-size="22" fill="#c9c2b2">API key 只在這裡</text>
+        <g id="blocked" opacity="0">
+          <text x="1160" y="196" text-anchor="middle" font-size="24" fill="#e5384a">✕ 畫面不上傳</text>
+        </g>
+        <g id="packets"></g>
+      </svg>
+    </div>
+  </section>
+
+  <!-- 15 工程 -->
+  <section class="slide s-eng" data-id="eng" data-notes="現場不怕出包：離線備援、示範模式；commit 前自動掃描密鑰。">
+    <div class="kicker a"><span class="n">13</span>工程品質</div>
+    <h2 class="a">現場<em>不怕出包</em>。</h2>
+    <div class="eng">
+      <ul>
+        <li class="a"><span class="ck">✓</span><span><b>單元測試</b>：遊戲規則、商店、成就、API、VS Code 擴充套件</span></li>
+        <li class="a"><span class="ck">✓</span><span><b>Playwright e2e</b>：跑完各種模式並自動截圖</span></li>
+        <li class="a"><span class="ck">✓</span><span><b>密鑰防護</b>：commit 前掃描，key 只在伺服器端讀取</span></li>
+        <li class="a"><span class="ck">✓</span><span><b>離線備援</b>：沒網路、沒 key、AI 失敗都能玩</span></li>
+        <li class="a"><span class="ck">✓</span><span><b>部署</b>：Vercel 或 Docker 一鍵起</span></li>
+        <li class="a"><span class="ck">✓</span><span><b>協作</b>：多人各自用 agent 開發，devlog 交接</span></li>
+      </ul>
+      <div class="term2 a" id="testOut"></div>
+    </div>
+  </section>
+
+  <!-- 16 Demo -->
+  <section class="slide s-demo" data-id="demo" data-notes="切到遊戲。備案：網路或鏡頭出問題就切示範模式，用鍵盤跑同樣流程。">
+    <div class="rec a"><i></i>REC · LIVE</div>
+    <div class="live a">DEMO</div>
+    <p class="lead a" style="margin-top:10px">現在，請把你的手機蓋在桌上。</p>
+    <div class="steps">
+      <div class="a"><b>01</b><strong>鏡頭模式</strong>拿起手機給鏡頭看，警報響起</div>
+      <div class="a"><b>02</b><strong>手機蓋下</strong>評審掃 QR Code，翻起來就被抓</div>
+      <div class="a"><b>03</b><strong>commit 鑰匙</strong>現場 push，遊戲完全不打擾</div>
+      <div class="a"><b>04</b><strong>打開金庫</strong>AI 旁白念出戰報</div>
+      <div class="a"><b>05</b><strong>休息</strong>安全屋天亮，贓物袋揭曉</div>
+    </div>
+  </section>
+
+  <!-- 17 結尾 -->
+  <section class="slide s-end" data-id="end" data-notes="收尾：你越專心，他越接近金庫。謝謝。">
+    <div class="vault-glow"></div>
+    <div class="end-text">
+      <div class="t1">你越專心，他越接近金庫。</div>
+      <div class="t2">FOCUS THIEF</div>
+      <div class="t3">謝謝聆聽</div>
+    </div>
+    <div class="vault-wrap">
+      <svg class="vault-door" viewBox="-340 -340 680 680" aria-hidden="true">
+        <defs>
+          <radialGradient id="doorG" cx="0.4" cy="0.35"><stop offset="0" stop-color="#2a3550" /><stop offset="1" stop-color="#0b1220" /></radialGradient>
+        </defs>
+        <circle r="330" fill="url(#doorG)" stroke="#d9a441" stroke-width="6" />
+        <circle r="290" fill="none" stroke="rgba(217,164,65,.5)" stroke-width="2" />
+        <g id="bolts" fill="#d9a441"></g>
+        <circle r="200" fill="none" stroke="rgba(217,164,65,.35)" stroke-width="2" stroke-dasharray="4 10" />
+        <g id="wheel" stroke="#f0c46a" stroke-width="12" stroke-linecap="round">
+          <circle r="120" fill="none" stroke-width="8" />
+          <line x1="-150" y1="0" x2="150" y2="0" /><line x1="0" y1="-150" x2="0" y2="150" />
+          <line x1="-106" y1="-106" x2="106" y2="106" /><line x1="-106" y1="106" x2="106" y2="-106" />
+          <circle r="34" fill="#0b1220" />
+        </g>
+      </svg>
+    </div>
+  </section>
+
+  <div class="iris-ring"></div>
+  <div class="hud">
+    <span class="case">CASE FILE Nº 1205</span>
+    <div class="track">
+      <div class="fill"></div>
+      <svg class="runner" viewBox="0 0 18 26" aria-hidden="true"><circle cx="9" cy="5" r="4.5" fill="#ebe5d6" /><path d="M4 11h10l1 15H3z" fill="#ebe5d6" /><rect x="3" y="9" width="12" height="2.5" fill="#d9a441" /></svg>
+      <div class="vault"></div>
+    </div>
+    <span class="count"><b id="cur">01</b> / <span id="tot">17</span></span>
+  </div>
+</div>
+
+<div id="notes"><small>講稿</small><span id="notesText"></span></div>
+
+
+<script src="vendor/gsap.min.js"></script>
+<script src="vendor/SplitText.min.js"></script>
+<script src="vendor/ScrambleTextPlugin.min.js"></script>
+<script src="vendor/DrawSVGPlugin.min.js"></script>
+<script src="vendor/MotionPathPlugin.min.js"></script>
+<script>
+const boot = () => {
+  gsap.registerPlugin(SplitText, ScrambleTextPlugin, DrawSVGPlugin, MotionPathPlugin);
+  const stage = document.getElementById('stage');
+  const slides = [...document.querySelectorAll('.slide')];
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (s, root = document) => root.querySelector(s);
+  const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+  const R = gsap.utils.random;
+  const SVGNS = 'http://www.w3.org/2000/svg';
+
+  // 舞台等比縮放
+  const fit = () => gsap.set(stage, { xPercent: -50, yPercent: -50, scale: Math.min(innerWidth / 1920, innerHeight / 1080) });
+  addEventListener('resize', fit); fit();
+
+
+  // 背景灰塵
+  const cv = document.getElementById('dust'), cx = cv.getContext('2d');
+  let motes = [];
+  const sizeDust = () => {
+    cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio;
+    motes = Array.from({ length: 70 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, r: Math.random() * 1.8 + 0.4, v: Math.random() * 0.25 + 0.05, p: Math.random() * 6.28 }));
+  };
+  sizeDust(); addEventListener('resize', sizeDust);
+  gsap.ticker.add(t => {
+    cx.clearRect(0, 0, cv.width, cv.height);
+    cx.fillStyle = '#c9d8f0';
+    for (const m of motes) {
+      m.y -= m.v * devicePixelRatio; m.x += Math.sin(t * 0.5 + m.p) * 0.2;
+      if (m.y < -5) m.y = cv.height + 5;
+      cx.globalAlpha = 0.25 + 0.25 * Math.sin(t + m.p);
+      cx.beginPath(); cx.arc(m.x, m.y, m.r * devicePixelRatio, 0, 6.28); cx.fill();
+    }
+  });
+
+  // 一開始就切好字：標題逐字、小標保留原文給 ScrambleText
+  const splits = new Map();
+  $$('h2').forEach(h => splits.set(h, SplitText.create(h, { type: 'chars', mask: 'chars' })));
+  const twistSplit = SplitText.create($('.s-twist .big'), { type: 'chars' });
+  $$('.kicker').forEach(k => [...k.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim()).forEach(n => {
+    const sp = document.createElement('span'); sp.className = 'kt'; sp.textContent = sp.dataset.t = n.textContent; n.replaceWith(sp);
+  }));
+
+  const spot = document.getElementById('spot');
+
+  // 小工具
+  const counter = (el, to, dur = 1.4, fmt = v => Math.round(v)) => {
+    const o = { v: 0 };
+    return gsap.to(o, { v: to, duration: dur, ease: 'power2.out', onUpdate: () => { el.textContent = fmt(o.v); } });
+  };
+  const flashEl = document.getElementById('flash');
+  const flash = (strength = 1) => gsap.fromTo(flashEl, { opacity: 0.9 * strength }, { opacity: 0, duration: 0.9, ease: 'power2.out' });
+
+  // 每一頁自己的動畫（都跑在該頁的 gsap.context 裡，離開時 revert）
+  const scenes = {
+    cover(s) {
+      const guardShapes = $$('.guard g[fill] > *', s);
+      const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
+      tl.from('.case-no', { opacity: 0, x: -30, duration: 0.6 })
+        .from('.sub', { opacity: 0, y: 20, duration: 0.6 }, '-=0.2')
+        .from('.title .ch', { yPercent: 110, rotationX: -90, opacity: 0, stagger: 0.12, duration: 1.1, ease: 'expo.out' }, '-=0.2')
+        .from('.en span', { opacity: 0, y: 30, stagger: 0.04, duration: 0.5 }, '-=0.6')
+        .from('.tag', { opacity: 0, filter: 'blur(10px)', duration: 0.9 }, '-=0.2')
+        .fromTo(guardShapes, { drawSVG: '0%', attr: { 'fill-opacity': 0 } }, { drawSVG: '100%', duration: 1.4, stagger: 0.08, ease: 'power2.inOut' }, 0.3)
+        .to(guardShapes, { attr: { 'fill-opacity': 1 }, duration: 0.6 }, '>-0.2')
+        // 手電筒打開：閃幾下後亮著
+        .fromTo('.cone-g, .guard circle[fill^="url"]', { opacity: 0 }, { keyframes: { opacity: [0, 1, 0.15, 1, 0.4, 1] }, duration: 0.7 }, '>');
+      // 光束以手為軸來回掃，暗角的亮區跟著光束照到的地方走
+      const guardSvg = $('.guard', s), cone = { r: -8 };
+      const aim = () => {
+        const g = guardSvg.getBoundingClientRect(), k = g.width / 820;
+        const a = (178.3 + cone.r) * Math.PI / 180, d = 760;
+        spot.style.setProperty('--mx', g.left + (600 + Math.cos(a) * d) * k + 'px');
+        spot.style.setProperty('--my', g.top + (330 + Math.sin(a) * d) * k + 'px');
+      };
+      gsap.set('.cone-g', { rotation: cone.r, svgOrigin: '600 330' });
+      aim();
+      gsap.to(cone, { r: 10, duration: 3.2, ease: 'sine.inOut', yoyo: true, repeat: -1, onUpdate: () => { gsap.set('.cone-g', { rotation: cone.r, svgOrigin: '600 330' }); aim(); } });
+    },
+    hook(s) {
+      const phone = $('.phone', s), badge = $('.badge', s), bubbles = $$('.bubble', s), n = { v: 0 };
+      gsap.timeline()
+        .from('.q .line > span', { yPercent: 105, duration: 0.9, stagger: 0.16, ease: 'expo.out' }, 0.15)
+        .from(phone, { opacity: 0, y: 160, rotation: 12, duration: 1.1, ease: 'back.out(1.4)' }, 0.3);
+      gsap.set(bubbles, { opacity: 0, y: 30, scale: 0.9 });
+      const tl = gsap.timeline({ repeat: -1, repeatDelay: 1.2, delay: 1.2 });
+      bubbles.forEach((b, i) => {
+        tl.to(b, { opacity: 1, y: 0, scale: 1, duration: 0.4, ease: 'back.out(2)' })
+          .to(phone, { keyframes: { rotation: [0, -4, 4, -3, 3, 0] }, duration: 0.45 }, '<')
+          .to(n, { v: (i + 1) * 9, duration: 0.4, onUpdate: () => { badge.textContent = Math.round(n.v); } }, '<')
+          .fromTo(badge, { scale: 1.6 }, { scale: 1, duration: 0.4, ease: 'back.out(3)' }, '<')
+          .to({}, { duration: 0.6 });
+      });
+      tl.to(bubbles, { opacity: 0, y: -20, duration: 0.4, stagger: 0.05 }, '+=1').set(n, { v: 0 }).call(() => { badge.textContent = '0'; });
+    },
+    problem(s) {
+      gsap.timeline({ delay: 1.1 })
+        .to('.strike', { '--k': 1, duration: 0.5, stagger: 0.35, ease: 'power2.inOut' })
+        .to('.card', { keyframes: { x: [0, -8, 6, -3, 0] }, duration: 0.35, stagger: 0.35 }, '<')
+        .fromTo('.answer', { opacity: 0, y: 30, filter: 'blur(8px)' }, { opacity: 1, y: 0, filter: 'blur(0px)', duration: 0.8 }, '+=0.3');
+    },
+    twist(s) {
+      gsap.timeline()
+        .from(twistSplit.chars, {
+          x: () => R(-800, 800), y: () => R(-500, 500), z: () => R(-900, 300), rotationX: () => R(-180, 180), rotationY: () => R(-180, 180),
+          opacity: 0, transformPerspective: 900, duration: 1.6, ease: 'expo.out', stagger: { each: 0.04, from: 'center' },
+        }, 0.2)
+        .fromTo('.no', { opacity: 1 }, { keyframes: { opacity: [1, 0.1, 1, 0.3, 1, 0, 1] }, duration: 0.8 }, '-=0.2');
+      gsap.to('.no', { textShadow: '0 0 90px rgba(240,196,106,0.9)', duration: 1.6, yoyo: true, repeat: -1, ease: 'sine.inOut', delay: 2.4 });
+    },
+    loop(s) {
+      const S = { p: 0, s: 10 };
+      const shots = $$('.shot', s), cap = $('#simCap', s);
+      const bP = $('#bP', s), bS = $('#bS', s), mP = $('#mP', s), mS = $('#mS', s), st = $('#simStatus', s);
+      const CAPS = { f: '專心潛行', d: '分心：警衛增援', c: '被發現：進度倒退', v: '打開金庫：密碼鎖' };
+      const render = () => {
+        bP.style.transform = `scaleX(${S.p / 100})`; bS.style.transform = `scaleX(${S.s / 100})`;
+        mP.textContent = Math.round(S.p) + '%'; mS.textContent = Math.round(S.s);
+      };
+      const show = k => () => { shots.forEach(i => i.classList.toggle('on', i.dataset.k === k)); cap.textContent = CAPS[k]; };
+      const status = (txt, cls = '') => () => { st.textContent = txt; st.className = 'status ' + cls; };
+      gsap.timeline({ repeat: -1, onUpdate: render, delay: 0.6 })
+        .set(S, { p: 0, s: 10 })
+        .call(show('f')).call(status('專心中'))
+        .to(S, { p: 42, s: 0, duration: 4, ease: 'none' })
+        .call(show('d')).call(status('分心：拿起手機', 'warn'))
+        .fromTo('.sim', { x: 0 }, { keyframes: { x: [0, -6, 5, -3, 0] }, duration: 0.3 }, '<')
+        .to(S, { s: 100, duration: 2.6, ease: 'power1.in' })
+        .call(show('c')).call(status('被發現！進度 −10%', 'bad')).call(() => flash(0.6))
+        .to(S, { p: 32, duration: 0.6, ease: 'power2.out' })
+        .to({}, { duration: 1.6 })
+        .call(show('f')).call(status('放下手機，繼續專心'))
+        .to(S, { s: 0, duration: 1.4, ease: 'power1.out' })
+        .to(S, { p: 100, duration: 4, ease: 'none' }, '<')
+        .call(show('v')).call(status('金庫打開！', 'good'))
+        .fromTo('.sim .shot[data-k="v"]', { scale: 1.08 }, { scale: 1, duration: 1.2, ease: 'power3.out' })
+        .to({}, { duration: 1.6 });
+    },
+    rules(s) {
+      const tl = gsap.timeline({ delay: 0.5, defaults: { duration: 1, ease: 'power3.out' } });
+      $$('.drow', s).forEach((r, i) => {
+        const bar = $('i', r), v = $('.v', r), n = +v.dataset.n;
+        tl.to(bar, { scaleX: bar.dataset.w / 100 }, i * 0.1)
+          .add(counter(v, n, 1, x => (n > 0 ? '+' : '') + Math.round(x)), i * 0.1);
+      });
+      tl.from('.rule-list b span', { scale: 2.4, opacity: 0, duration: 0.6, stagger: 0.15, ease: 'back.out(2)' }, 0.4);
+    },
+    flip(s) {
+      const ph = $('.fphone', s), stt = $('.flip-state', s);
+      const set = (t, c) => () => { stt.textContent = t; stt.style.color = c; };
+      gsap.set(ph, { rotationY: 180, y: 0 });
+      gsap.timeline({ repeat: -1, delay: 0.8 })
+        .call(set('專心中', 'var(--cold)'))
+        .to({}, { duration: 2.2 })
+        .call(set('…手好癢', 'var(--amber-2)'))
+        .to(ph, { keyframes: { rotation: [0, -3, 3, -2, 2, 0] }, duration: 0.6 })
+        .to(ph, { y: -60, duration: 0.3, ease: 'power2.out' })
+        .to(ph, { rotationY: 0, duration: 0.8, ease: 'back.out(1.6)' })
+        .call(set('被發現！', 'var(--red)')).call(() => flash(0.5))
+                .to({}, { duration: 1.8 })
+        .call(set('蓋回去，繼續潛行', 'var(--cold)'))
+        .to(ph, { rotationY: 180, duration: 0.8, ease: 'power2.inOut' })
+        .to(ph, { y: 0, duration: 0.4, ease: 'bounce.out' });
+    },
+    modes(s) {
+      gsap.timeline({ delay: 0.3 })
+        .from('.mode', { rotationY: -80, opacity: 0, x: -40, transformOrigin: '0% 50%', duration: 1, stagger: 0.12, ease: 'power3.out' })
+        .from('.mode svg > *', { drawSVG: '0%', duration: 1, stagger: 0.03, ease: 'power2.inOut' }, 0.4);
+    },
+    tracks(s) {
+      const cards = $$('.trk', s);
+      cards.forEach(c => c.classList.remove('lit'));
+      gsap.timeline({ delay: 0.3 })
+        .from(cards, { rotationX: 90, opacity: 0, y: 60, transformOrigin: '50% 100%', duration: 0.9, stagger: 0.12, ease: 'back.out(1.4)' })
+        .from('.trk .num', { scale: 0.4, opacity: 0, duration: 0.8, stagger: 0.12, ease: 'expo.out' }, 0.3)
+        .from('.trk li', { opacity: 0, x: -20, duration: 0.5, stagger: 0.06 }, 0.6);
+      const tl = gsap.timeline({ repeat: -1, delay: 1.8 });
+      cards.forEach(c => tl.call(() => c.classList.add('lit')).fromTo($('.num', c), { scale: 1 }, { scale: 1.12, duration: 0.3, yoyo: true, repeat: 1 }).to({}, { duration: 0.5 }).call(() => c.classList.remove('lit')));
+      tl.call(() => cards.forEach(c => c.classList.add('lit'))).to({}, { duration: 2.2 }).call(() => cards.forEach(c => c.classList.remove('lit')));
+    },
+    commit(s) {
+      const out = $('#termOut', s), rev = $('#kReveal', s);
+      const lines = [
+        ['p', '$ ', 'git commit -m "修好計分 bug"'],
+        ['', '', '[main 8da412c] 修好計分 bug'],
+        ['p', '$ ', 'git push'],
+        ['ok', '', '→ 遊戲畫面：什麼都沒發生'],
+        ['', '', '… 30 分鐘後，懷疑度 90'],
+        ['ok', '', '→ 鑰匙自動用掉，懷疑度 −40'],
+      ];
+      const tl = gsap.timeline({ repeat: -1, repeatDelay: 2.5, delay: 0.8 });
+      tl.call(() => { out.innerHTML = ''; rev.classList.remove('reveal'); });
+      lines.forEach(([cls, pre, txt]) => {
+        const o = { n: 0 };
+        let row;
+        tl.call(() => {
+          row = document.createElement('div');
+          row.innerHTML = `<span class="p">${pre}</span><span class="${cls === 'p' ? '' : cls}"></span><span class="cur"></span>`;
+          $$('.cur', out).forEach(c => c.remove());
+          out.appendChild(row);
+        }).to(o, { n: txt.length, duration: txt.length * 0.045, ease: 'none', onUpdate: () => { row.children[1].textContent = txt.slice(0, Math.round(o.n)); } })
+          .to({}, { duration: 0.5 });
+      });
+      tl.call(() => rev.classList.add('reveal')).fromTo(rev, { scale: 1 }, { scale: 1.05, duration: 0.3, yoyo: true, repeat: 1, ease: 'power2.out' });
+    },
+    ai(s) {
+      const sw = $('#netsw', s), lab = $('span', sw);
+      gsap.timeline({ repeat: -1, delay: 2 })
+        .to({}, { duration: 1.5 })
+        .call(() => { sw.classList.add('off'); lab.textContent = 'OFFLINE'; flash(0.25); })
+        .to('.ai .card', { keyframes: { x: [0, -10, 8, -4, 0] }, duration: 0.3, stagger: 0.05 }, '<')
+        .to('.on-l', { opacity: 0, y: -10, duration: 0.4, stagger: 0.1 }, '<')
+        .fromTo('.off-l', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.4, stagger: 0.1 }, '<0.2')
+        .to({}, { duration: 2.8 })
+        .call(() => { sw.classList.remove('off'); lab.textContent = 'ONLINE'; })
+        .to('.off-l', { opacity: 0, y: -10, duration: 0.4, stagger: 0.1 })
+        .to('.on-l', { opacity: 1, y: 0, duration: 0.4, stagger: 0.1 }, '<0.2')
+        .to({}, { duration: 1.3 });
+    },
+    board(s) {
+      gsap.fromTo('.pol', {
+        opacity: 0, x: () => R(-900, 900), y: () => R(-1000, -700), rotation: () => R(-60, 60), scale: 1.4,
+      }, { opacity: 1, x: 0, y: 0, rotation: i => +$$('.pol', s)[i].dataset.r, scale: 1, duration: 1.2, stagger: 0.12, ease: 'power4.out', delay: 0.3 });
+      gsap.to('.pol', { y: '+=6', duration: 2.5, ease: 'sine.inOut', yoyo: true, repeat: -1, stagger: { each: 0.3, from: 'random' }, delay: 2.8 });
+    },
+    nums(s) {
+      const tl = gsap.timeline({ delay: 0.4 });
+      $$('.nums b', s).forEach((b, i) => tl.add(counter(b, +b.dataset.n, 1.6), i * 0.08));
+      tl.from('.nums > div', { borderBottomColor: 'rgba(240,196,106,1)', duration: 1.2, stagger: 0.08 }, 0);
+    },
+    privacy(s) {
+      const g = $('#packets', s), blocked = $('#blocked', s);
+      g.innerHTML = '';
+      const mk = (color, r = 9) => {
+        const c = document.createElementNS(SVGNS, 'circle');
+        c.setAttribute('r', r); c.setAttribute('fill', color); c.style.filter = `drop-shadow(0 0 8px ${color})`;
+        g.appendChild(c); return c;
+      };
+      const path = id => $('#' + id, s);
+      const along = (dot, id, dur) => gsap.to(dot, { duration: dur, ease: 'power1.inOut', motionPath: { path: path(id), align: path(id), alignOrigin: [0.5, 0.5] } });
+      gsap.timeline({ delay: 0.4 })
+        .from('.arch rect:not([stroke-dasharray]), .arch path:not([stroke-dasharray])', { drawSVG: '0%', duration: 1.2, stagger: 0.06, ease: 'power2.inOut' })
+        .from('.arch [stroke-dasharray]', { opacity: 0, duration: 0.8 }, 0.2)
+        .from('.arch text', { opacity: 0, duration: 0.5, stagger: 0.03 }, '-=0.6');
+      const dots = ['p1', 'p2', 'p3'].map(() => mk('#8fb6e8'));
+      const d4 = mk('#d9a441', 11), img = mk('#e5384a', 12), num = mk('#f0c46a', 10);
+      const all = [...dots, d4, img, num];
+      gsap.set(all, { opacity: 0 });
+      const tl = gsap.timeline({ repeat: -1, delay: 2 });
+      dots.forEach((d, i) => tl.set(d, { opacity: 1 }, i * 0.25).add(along(d, ['p1', 'p2', 'p3'][i], 1), i * 0.25).set(d, { opacity: 0 }, i * 0.25 + 1));
+      tl.set(d4, { opacity: 1 }, 1.4).add(along(d4, 'p4', 0.8), 1.4).set(d4, { opacity: 0 }, 2.2)
+        // 鏡頭畫面撞到牆彈回，結算數字才通過
+        .set(img, { opacity: 1, x: 1020, y: 240 }, 2.3)
+        .to(img, { x: 1150, duration: 0.6, ease: 'power2.in' }, 2.3)
+        .fromTo(blocked, { opacity: 0, scale: 0.6, svgOrigin: '1160 190' }, { opacity: 1, scale: 1, duration: 0.3, ease: 'back.out(3)' }, 2.9)
+        .to(img, { x: 1050, opacity: 0, duration: 0.6, ease: 'power2.out' }, 2.9)
+        .to(blocked, { opacity: 0, duration: 0.4 }, 4.2)
+        .set(num, { opacity: 1 }, 3.4).add(along(num, 'p5', 1.2), 3.4).set(num, { opacity: 0 }, 4.7)
+        .to({}, { duration: 0.8 });
+    },
+    eng(s) {
+      const out = $('#testOut', s);
+      out.innerHTML = '<div><span class="p">$</span> npm test</div><div class="dim">engine・shop・achievements・api・vscode…</div><div class="tbar"><i></i></div><div id="tcount">tests 0</div><div class="ok" id="tpass" style="opacity:0">pass 123 / fail 0</div><div style="margin-top:18px"><span class="p">$</span> npm run check-secrets</div><div class="ok" id="tsec" style="opacity:0">✓ 沒有發現密鑰</div>';
+      gsap.timeline({ delay: 0.8 })
+        .to($('.tbar i', out), { scaleX: 1, duration: 2.2, ease: 'power1.inOut' })
+        .add(counter($('#tcount', out), 123, 2.2, v => 'tests ' + Math.round(v)), 0)
+        .to('#tpass', { opacity: 1, duration: 0.4 }, '+=0.1')
+        .to('#tsec', { opacity: 1, duration: 0.4, scrambleText: { text: '✓ 沒有發現密鑰', chars: '01#%', speed: 0.6 } }, '+=0.5')
+        .from('.eng li .ck', { scale: 3, opacity: 0, duration: 0.5, stagger: 0.12, ease: 'back.out(3)' }, 0);
+    },
+    demo(s) {
+      gsap.timeline()
+        .fromTo('.live', { opacity: 1 }, { duration: 1.4, scrambleText: { text: 'DEMO', chars: 'upperCase', speed: 0.4, revealDelay: 0.4 } })
+        .to('.live', { keyframes: { x: [0, -14, 10, -6, 0], skewX: [0, 12, -8, 4, 0] }, duration: 0.35 }, '-=0.2');
+      gsap.to('.rec i', { opacity: 0.2, duration: 0.6, yoyo: true, repeat: -1, ease: 'steps(1)' });
+      gsap.to('.live', { keyframes: { x: [0, -10, 8, 0], skewX: [0, 10, -6, 0] }, duration: 0.25, repeat: -1, repeatDelay: 3.5, delay: 3 });
+    },
+    end(s) {
+      const bolts = $('#bolts', s);
+      if (!bolts.childElementCount) {
+        for (let i = 0; i < 16; i++) {
+          const a = i / 16 * Math.PI * 2, c = document.createElementNS(SVGNS, 'circle');
+          c.setAttribute('cx', Math.cos(a) * 310); c.setAttribute('cy', Math.sin(a) * 310); c.setAttribute('r', 8);
+          bolts.appendChild(c);
+        }
+      }
+      const door = $('.vault-door', s), wheel = $('#wheel', s);
+      const burst = () => {
+        for (let i = 0; i < 90; i++) {
+          const p = document.createElement('i'); p.className = 'spark'; s.appendChild(p);
+          const a = R(0, Math.PI * 2), d = R(200, 1000);
+          gsap.set(p, { x: 960, y: 497, scale: R(0.4, 1.6) });
+          gsap.timeline({ onComplete: () => p.remove() })
+            .to(p, { x: 960 + Math.cos(a) * d, y: 497 + Math.sin(a) * d * 0.7, duration: R(1, 2.2), ease: 'power4.out' })
+            .to(p, { y: '+=320', opacity: 0, duration: 1.2, ease: 'power1.in' }, '-=0.7');
+        }
+      };
+      gsap.timeline({ delay: 0.4 })
+        .from('.vault-wrap', { scale: 0.6, opacity: 0, duration: 1, ease: 'power3.out' })
+        .from('.vault-door circle[r="290"], .vault-door circle[r="200"]', { drawSVG: '0%', duration: 1, ease: 'power2.inOut' }, '<')
+        .from('#bolts circle', { scale: 0, transformOrigin: '50% 50%', duration: 0.3, stagger: 0.03, ease: 'back.out(3)' }, '-=0.6')
+        .to(wheel, { rotation: 540, svgOrigin: '0 0', duration: 2, ease: 'power2.inOut' })
+        .to(door, { x: -6, duration: 0.05, yoyo: true, repeat: 5 })
+        .call(burst)
+        .call(() => flash(0.2))
+        .fromTo('.vault-glow', { opacity: 0 }, { opacity: 1, duration: 1.2 }, '+=0.1')
+        .to(door, { rotationY: -105, duration: 1.6, ease: 'power3.inOut' }, '<')
+        .to(door, { opacity: 0, duration: 0.6 }, '-=0.4')
+        .fromTo('.end-text', { opacity: 0 }, { opacity: 1, duration: 1 }, '-=0.6')
+        .from('.end-text .t1', { letterSpacing: '0.4em', filter: 'blur(12px)', duration: 1.4, ease: 'power3.out' }, '<')
+        .from('.end-text .t2', { opacity: 0, letterSpacing: '1.6em', duration: 1.2, ease: 'power3.out' }, '-=1')
+        .from('.end-text .t3', { y: 30, opacity: 0, duration: 0.8 }, '-=0.4')
+        .to('.vault-glow', { scale: 1.08, duration: 2.4, yoyo: true, repeat: -1, ease: 'sine.inOut' });
+    },
+  };
+
+  function enter(s) {
+    const items = $$('.a', s).filter(el => el.tagName !== 'H2');
+    if (items.length) gsap.fromTo(items, { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.8, stagger: 0.08, ease: 'power3.out', delay: 0.15 });
+    $$('h2', s).forEach(h => gsap.from(splits.get(h).chars, { yPercent: 120, rotation: 12, duration: 0.9, stagger: 0.025, ease: 'expo.out', delay: 0.25 }));
+    $$('.kt', s).forEach(k => gsap.fromTo(k, { opacity: 1 }, { duration: 1, scrambleText: { text: k.dataset.t, chars: '01#%&ABCDEFX', speed: 0.5 } }));
+    scenes[s.dataset.id]?.(s);
+  }
+
+  // 換頁：手電筒光圈從游標位置打開下一頁
+  const hudFill = $('.track .fill'), runner = $('.track .runner'), track = $('.track'), ring = $('.iris-ring');
+  const total = slides.length;
+  document.getElementById('tot').textContent = String(total).padStart(2, '0');
+  slides.forEach((_, i) => { const t = document.createElement('span'); t.className = 'tick'; t.style.left = (i / (total - 1) * 100) + '%'; track.appendChild(t); });
+  const notesText = document.getElementById('notesText');
+  let cur = -1, ctx = null, trans = null;
+
+  function go(n, instant = false) {
+    n = gsap.utils.clamp(0, total - 1, n);
+    if (n === cur) return;
+    trans?.progress(1);
+    const prev = slides[cur], next = slides[n], oldCtx = ctx;
+    cur = n;
+    next.classList.add('on');
+    gsap.set(next, { zIndex: 2 });
+    spot.style.removeProperty('--mx'); spot.style.removeProperty('--my');
+    ctx = gsap.context(() => enter(next), next);
+    const done = () => {
+      if (prev) { prev.classList.remove('on'); gsap.set(prev, { clearProps: 'all' }); }
+      oldCtx?.revert();
+      gsap.set(next, { clearProps: 'clipPath,zIndex' });
+      trans = null;
+    };
+    if (prev && !instant && !reduce) {
+      const x = 960, y = 540;
+      gsap.set(prev, { zIndex: 1 });
+      trans = gsap.timeline({ defaults: { duration: 1.1, ease: 'power3.inOut' }, onComplete: done })
+        .fromTo(next, { clipPath: `circle(0px at ${x}px ${y}px)` }, { clipPath: `circle(2300px at ${x}px ${y}px)` })
+        .to(prev, { scale: 1.12, opacity: 0, filter: 'blur(10px)' }, 0)
+        .fromTo(ring, { x, y, scale: 0, opacity: 1 }, { scale: 1, opacity: 0, ease: 'power3.inOut' }, 0);
+    } else done();
+    const k = n / (total - 1);
+    gsap.to(hudFill, { scaleX: k, duration: 0.8, ease: 'power3.out' });
+    gsap.to(runner, { x: k * track.offsetWidth, duration: 0.8, ease: 'power3.out' });
+    $('.hud').classList.toggle('done', n === total - 1);
+    document.getElementById('cur').textContent = String(n + 1).padStart(2, '0');
+    notesText.textContent = next.dataset.notes || '';
+    history.replaceState(null, '', '#' + (n + 1));
+  }
+
+  // 操作：鍵盤、手機滑動（不接滑鼠）
+  addEventListener('keydown', e => {
+    const k = e.key;
+    if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(k)) { e.preventDefault(); go(cur + 1); }
+    else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace'].includes(k)) { e.preventDefault(); go(cur - 1); }
+    else if (k === 'Home') go(0);
+    else if (k === 'End') go(total - 1);
+    else if (k === 'f' || k === 'F') { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); }
+    else if (k === 'n' || k === 'N') document.getElementById('notes').classList.toggle('on');
+    else if (k === 'l' || k === 'L') document.body.classList.toggle('no-spot');
+    else if (k === 'h' || k === 'H') document.getElementById('help').classList.toggle('hide') ;
+    else if (/^[1-9]$/.test(k)) go(+k - 1);
+  });
+  let tx = null;
+  addEventListener('touchstart', e => { tx = e.touches[0].clientX; }, { passive: true });
+  addEventListener('touchend', e => {
+    if (tx == null) return;
+    const dx = e.changedTouches[0].clientX - tx; tx = null;
+    if (Math.abs(dx) > 50) go(cur + (dx < 0 ? 1 : -1));
+  });
+
+  const start = parseInt(location.hash.slice(1), 10);
+  go(Number.isFinite(start) ? start - 1 : 0, true);
+};
+Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2500))]).then(boot);
+</script>
+</body>
+</html>
