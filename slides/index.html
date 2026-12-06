@@ -203,6 +203,18 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
 .kstep .ic { position: absolute; left: 30px; top: 30px; font-family: var(--mono); font-size: 34px; color: var(--amber); }
 .kstep.reveal { border-color: var(--amber); box-shadow: 0 0 50px rgba(240, 196, 106, 0.15); }
 
+/* ---------- 10.5 VS Code 擴充套件 ---------- */
+.vsc-win { position: absolute; left: 160px; top: 320px; width: 600px; border: 1px solid var(--line-2); background: #1e1e1e; box-shadow: 0 40px 90px rgba(0, 0, 0, 0.6); }
+.vsc-win img { display: block; width: 100%; aspect-ratio: 1758 / 1644; }
+.vsc-win .pin { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; border: 3px solid var(--amber-2); background: rgba(5, 7, 13, 0.75);
+  font: 500 20px/38px var(--mono); text-align: center; color: var(--amber-2); box-shadow: 0 0 24px rgba(240, 196, 106, 0.5); }
+.vsc-pts { position: absolute; left: 860px; right: 160px; top: 310px; list-style: none; margin: 0; padding: 0; }
+.vsc-pts li { display: grid; grid-template-columns: 70px 1fr; padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 25px; line-height: 1.5; color: var(--paper-2); transition: color 0.3s; }
+.vsc-pts li .mono { color: var(--dim); font-size: 22px; transition: color 0.3s; }
+.vsc-pts li b { display: block; font-family: var(--serif); font-weight: 900; font-size: 31px; color: var(--paper); letter-spacing: 0.04em; margin-bottom: 2px; }
+.vsc-pts li.lit { color: var(--paper); }
+.vsc-pts li.lit .mono { color: var(--amber); }
+
 /* ---------- 11 AI ---------- */
 .netsw { position: absolute; right: 160px; top: 140px; font-family: var(--mono); font-size: 22px; letter-spacing: 0.24em; padding: 12px 22px; border: 1px solid var(--cold); color: var(--cold); }
 .netsw.off { border-color: var(--red); color: var(--red); }
@@ -491,6 +503,25 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
       <div class="kstep a"><span class="ic">02</span><b>快被抓時自動用掉</b>懷疑度衝到 90，鑰匙替你引開警衛（−40）</div>
       <div class="kstep a" id="kReveal"><span class="ic">03</span><b>休息時才揭曉</b>贓物袋：拿到幾把、擋下幾次、打暈幾位警衛</div>
     </div>
+  </section>
+
+  <!-- 10.5 VS Code 擴充套件 -->
+  <section class="slide s-vscode" data-id="vscode" data-notes="VS Code 擴充套件：小偷住在側邊欄，寫程式就前進；離開 VS Code 超過 90 秒或 5 分鐘沒動就算分心。遊戲畫面跟網頁版是同一份程式。只看視窗在不在前面、編輯器有沒有在動，不讀程式碼。">
+    <div class="kicker a"><span class="n">08</span>Track 1・VS Code 擴充套件</div>
+    <h2 class="a">小偷住進你的 <em>VS Code</em></h2>
+    <div class="vsc-win a">
+      <img src="shots/vscode-ext.jpg" alt="VS Code 側邊欄裡的專注小偷遊戲畫面">
+      <span class="pin" style="left:2.7%;top:39.8%">1</span>
+      <span class="pin" style="left:22%;top:50%">2</span>
+      <span class="pin" style="left:10%;top:104%">3</span>
+    </div>
+    <ul class="vsc-pts">
+      <li class="a"><span class="mono">01</span><span><b>小偷住在側邊欄</b>點面具圖示，選專注時間就開始</span></li>
+      <li class="a"><span class="mono">02</span><span><b>寫程式＝潛行</b>切出去超過 90 秒、或發呆 5 分鐘，警衛就起疑</span></li>
+      <li class="a"><span class="mono">03</span><span><b>狀態列顯示進度</b>側邊欄收起來也照算，不打斷心流</span></li>
+      <li class="a"><span class="mono">04</span><span><b>commit 換鑰匙</b>讀本機 git，不用 GitHub、不用 token</span></li>
+      <li class="a"><span class="mono">05</span><span><b>不讀你的程式碼</b>只看視窗在不在前面；跟網頁版共用同一份遊戲程式</span></li>
+    </ul>
   </section>
 
   <!-- 11 AI -->
@@ -904,6 +935,18 @@ const boot = () => {
         .to('.off-l', { opacity: 0, y: -10, duration: 0.4, stagger: 0.1 })
         .to('.on-l', { opacity: 1, y: 0, duration: 0.4, stagger: 0.1 }, '<0.2')
         .to({}, { duration: 1.3 });
+    },
+    vscode(s) {
+      // 截圖上的 1～3 號標記跟右邊條列一起輪流亮起
+      const rows = $$('.vsc-pts li', s), pins = $$('.pin', s);
+      rows.forEach(x => x.classList.remove('lit'));
+      gsap.from(pins, { scale: 0, duration: 0.5, stagger: 0.15, ease: 'back.out(3)', delay: 1 });
+      const tl = gsap.timeline({ repeat: -1, delay: 1.6 });
+      rows.forEach((r, i) => {
+        tl.call(() => rows.forEach(x => x.classList.toggle('lit', x === r)));
+        if (pins[i]) tl.fromTo(pins[i], { scale: 1 }, { scale: 1.35, duration: 0.3, yoyo: true, repeat: 1, ease: 'power2.out' });
+        tl.to({}, { duration: 1.6 });
+      });
     },
     wanted(s) {
       // 海報從上方甩下來貼上牆，從黑白顯影成彩色，左邊欄位依序亮起
