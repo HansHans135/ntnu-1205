@@ -215,6 +215,20 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
 .ai .swap small { display: block; font-family: var(--mono); font-size: 15px; letter-spacing: 0.24em; color: var(--dim); margin-bottom: 6px; }
 .s-ai .foot { margin-top: 40px; font-size: 28px; color: var(--paper-2); }
 
+/* ---------- 11.5 AI 通緝令 ---------- */
+.s-wanted .lead { max-width: 1000px; }
+.wfields { list-style: none; margin: 50px 0 0; padding: 0; max-width: 1000px; }
+.wfields li { display: grid; grid-template-columns: 130px 1fr; align-items: baseline; padding: 16px 0; border-bottom: 1px solid var(--line); font-size: 28px; line-height: 1.5; color: var(--paper-2); transition: color 0.3s; }
+.wfields li span { font-family: var(--mono); font-size: 18px; letter-spacing: 0.2em; color: var(--dim); transition: color 0.3s; }
+.wfields li.lit { color: var(--paper); }
+.wfields li.lit span { color: var(--amber); }
+.poster { position: absolute; right: 200px; top: 100px; width: 430px; padding: 12px; background: #e9e3d3; box-shadow: 0 40px 90px rgba(0, 0, 0, 0.6); }
+.poster img { display: block; width: 100%; aspect-ratio: 865 / 1538; }
+.poster::before, .poster::after { content: ''; position: absolute; width: 150px; height: 38px; background: rgba(235, 229, 214, 0.55); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2); }
+.poster::before { left: -40px; top: 20px; transform: rotate(-35deg); }
+.poster::after { right: -40px; bottom: 30px; transform: rotate(-35deg); }
+.poster .tagline { position: absolute; left: -12px; bottom: -46px; font-family: var(--mono); font-size: 16px; letter-spacing: 0.24em; color: var(--dim); white-space: nowrap; }
+
 /* ---------- 12 證物牆 ---------- */
 .board { position: absolute; inset: 250px 120px 150px; }
 .pol { position: absolute; width: 400px; padding: 14px 14px 0; background: #e9e3d3; color: #1a1a1a; box-shadow: 0 30px 60px rgba(0, 0, 0, 0.55); }
@@ -493,6 +507,21 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
         <div class="swap"><div class="on-l"><small>AI</small>同類東西認得出來，直接 ×1</div><div class="off-l"><small>離線備援</small>照片裁成圓形、取離線名字</div></div></div>
     </div>
     <p class="foot a">伺服器再檢查一次：AI 回了英文就當作失敗，改用離線版。</p>
+  </section>
+
+  <!-- 11.5 AI 通緝令 -->
+  <section class="slide s-wanted" data-id="wanted" data-notes="這是真的玩出來的通緝令：結算時 AI 依這場的數據寫罪名、代號、評語，再把鏡頭拍到的畫面畫成海報。這場最大的破綻是製造噪音 11 秒，所以罪名是「分貝越獄」，代號「十一秒震場王」。">
+    <div class="kicker a"><span class="n">09</span>AI 通緝令</div>
+    <h2 class="a">結束這場，<em>你就上海報</em></h2>
+    <p class="lead a">AI 依這場的數據寫罪名、代號、評語，<br>再把鏡頭拍到的你畫成一張 9:16 通緝海報。</p>
+    <ul class="wfields">
+      <li class="a"><span>代號</span>十一秒震場王</li>
+      <li class="a"><span>罪名</span>分貝越獄：最大破綻是製造噪音 11 秒</li>
+      <li class="a"><span>證物</span>鏡頭拍到的畫面，主視覺由 AI 重畫</li>
+      <li class="a"><span>評語</span>「午後兩點四十六，警衛沒抓人，只抓住耳鳴。」</li>
+      <li class="a"><span>懸賞</span>8 金幣，依這場表現計算</li>
+    </ul>
+    <figure class="poster" style="margin:0"><img src="shots/wanted.jpg" alt="AI 生成的通緝海報：專注小偷，代號十一秒震場王"><figcaption class="tagline">REAL OUTPUT · AI GENERATED</figcaption></figure>
   </section>
 
   <!-- 12 證物牆 -->
@@ -875,6 +904,18 @@ const boot = () => {
         .to('.off-l', { opacity: 0, y: -10, duration: 0.4, stagger: 0.1 })
         .to('.on-l', { opacity: 1, y: 0, duration: 0.4, stagger: 0.1 }, '<0.2')
         .to({}, { duration: 1.3 });
+    },
+    wanted(s) {
+      // 海報從上方甩下來貼上牆，從黑白顯影成彩色，左邊欄位依序亮起
+      const rows = $$('.wfields li', s);
+      rows.forEach(x => x.classList.remove('lit'));
+      gsap.timeline({ delay: 0.3 })
+        .fromTo('.poster', { y: -1200, rotation: -18, opacity: 0 }, { y: 0, rotation: 3, opacity: 1, duration: 1.2, ease: 'power4.out' })
+        .fromTo('.poster img', { filter: 'grayscale(1) brightness(0.5) blur(6px)' }, { filter: 'grayscale(0) brightness(1) blur(0px)', duration: 1.6, ease: 'power2.out' }, '-=0.4')
+        .to('.poster', { keyframes: { rotation: [3, 1.5, 2.6, 2] }, duration: 0.8, ease: 'sine.out' }, '<');
+      const tl = gsap.timeline({ repeat: -1, delay: 1.6 });
+      rows.forEach(r => tl.call(() => rows.forEach(x => x.classList.toggle('lit', x === r))).to({}, { duration: 1.4 }));
+      tl.call(() => rows.forEach(x => x.classList.add('lit'))).to({}, { duration: 2.4 });
     },
     board(s) {
       gsap.fromTo('.pol', {
