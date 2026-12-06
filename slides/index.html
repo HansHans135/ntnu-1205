@@ -263,18 +263,6 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
 .arch text { font-family: var(--sans); fill: var(--paper); }
 .s-privacy .quote { font-family: var(--serif); font-weight: 900; font-size: 64px; line-height: 1.35; letter-spacing: 0.05em; margin-top: 24px; }
 
-/* ---------- 15 工程 ---------- */
-.eng { display: grid; grid-template-columns: 1fr 760px; gap: 90px; margin-top: 60px; }
-.eng ul { list-style: none; margin: 0; padding: 0; }
-.eng li { display: grid; grid-template-columns: 60px 1fr; padding: 24px 0; border-bottom: 1px solid var(--line); font-size: 29px; line-height: 1.5; color: var(--paper-2); }
-.eng li .ck { font-family: var(--mono); color: var(--amber); }
-.eng li b { color: var(--paper); font-weight: 700; }
-.eng .term2 { border: 1px solid var(--line-2); background: #04060b; padding: 34px 34px; font-family: var(--mono); font-size: 23px; line-height: 1.8; height: 560px; overflow: hidden; }
-.eng .term2 .ok { color: var(--cold); }
-.eng .term2 .p { color: var(--amber); }
-.eng .tbar { height: 10px; background: var(--line); margin: 18px 0; position: relative; }
-.eng .tbar i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform: scaleX(0); transform-origin: left; background: var(--cold); }
-
 /* ---------- 17 Demo ---------- */
 .s-demo .rec { font-family: var(--mono); font-size: 26px; letter-spacing: 0.3em; color: var(--red); }
 .s-demo .rec i { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: var(--red); margin-right: 18px; vertical-align: -2px; box-shadow: 0 0 20px var(--red); }
@@ -619,26 +607,9 @@ h2 em, .hl { font-style: normal; color: var(--amber-2); }
     </div>
   </section>
 
-  <!-- 15 工程 -->
-  <section class="slide s-eng" data-id="eng" data-notes="現場不怕出包：離線備援、示範模式；commit 前自動掃描密鑰。">
-    <div class="kicker a"><span class="n">13</span>工程品質</div>
-    <h2 class="a">現場<em>不怕出包</em>。</h2>
-    <div class="eng">
-      <ul>
-        <li class="a"><span class="ck">✓</span><span><b>單元測試</b>：遊戲規則、商店、成就、API、VS Code 擴充套件</span></li>
-        <li class="a"><span class="ck">✓</span><span><b>Playwright e2e</b>：跑完各種模式並自動截圖</span></li>
-        <li class="a"><span class="ck">✓</span><span><b>密鑰防護</b>：commit 前掃描，key 只在伺服器端讀取</span></li>
-        <li class="a"><span class="ck">✓</span><span><b>離線備援</b>：沒網路、沒 key、AI 失敗都能玩</span></li>
-        <li class="a"><span class="ck">✓</span><span><b>部署</b>：Vercel 或 Docker 一鍵起</span></li>
-        <li class="a"><span class="ck">✓</span><span><b>協作</b>：多人各自用 agent 開發，devlog 交接</span></li>
-      </ul>
-      <div class="term2 a" id="testOut"></div>
-    </div>
-  </section>
-
   <!-- 16 AI 開發 -->
   <section class="slide s-aidev" data-id="aidev" data-notes="整個作品是三個 Claude Pro 帳號接力寫的：一個帳號額度用完就換下一個。交接靠 repo 裡的 CLAUDE.md 規範跟 devlog，新的 agent 開工先讀最新幾篇 devlog，就能從上一個人停下的地方接著做。（動畫跑完一輪後帳號 C 變暗：他去跑馬拉松了，剩兩隻繼續接力，可以順便開個玩笑。）">
-    <div class="kicker a"><span class="n">14</span>AI 開發</div>
+    <div class="kicker a"><span class="n">13</span>AI 開發</div>
     <h2 class="a">三個 Claude Pro，<em>接力</em>開發</h2>
     <div class="relay a">
       <div class="acct" style="left:0"><div class="tn">CLAUDE PRO · 01</div><h3>帳號 A</h3><div class="q">額度 <b>0%</b></div><div class="bar"><i></i></div><div class="st">待命</div></div>
@@ -1000,16 +971,6 @@ const boot = () => {
         .to(blocked, { opacity: 0, duration: 0.4 }, 4.2)
         .set(num, { opacity: 1 }, 3.4).add(along(num, 'p5', 1.2), 3.4).set(num, { opacity: 0 }, 4.7)
         .to({}, { duration: 0.8 });
-    },
-    eng(s) {
-      const out = $('#testOut', s);
-      out.innerHTML = '<div><span class="p">$</span> npm test</div><div class="dim">engine・shop・achievements・api・vscode…</div><div class="tbar"><i></i></div><div id="tcount">tests 0</div><div class="ok" id="tpass" style="opacity:0">pass 123 / fail 0</div><div style="margin-top:18px"><span class="p">$</span> npm run check-secrets</div><div class="ok" id="tsec" style="opacity:0">✓ 沒有發現密鑰</div>';
-      gsap.timeline({ delay: 0.8 })
-        .to($('.tbar i', out), { scaleX: 1, duration: 2.2, ease: 'power1.inOut' })
-        .add(counter($('#tcount', out), 123, 2.2, v => 'tests ' + Math.round(v)), 0)
-        .to('#tpass', { opacity: 1, duration: 0.4 }, '+=0.1')
-        .to('#tsec', { opacity: 1, duration: 0.4, scrambleText: { text: '✓ 沒有發現密鑰', chars: '01#%', speed: 0.6 } }, '+=0.5')
-        .from('.eng li .ck', { scale: 3, opacity: 0, duration: 0.5, stagger: 0.12, ease: 'back.out(3)' }, 0);
     },
     demo(s) {
       gsap.timeline()
