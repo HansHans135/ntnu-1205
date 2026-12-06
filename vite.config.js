@@ -1,6 +1,6 @@
 import { defineConfig, loadEnv } from 'vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync } from 'node:fs';
 
 // MediaPipe 的 wasm 放在自己的網站上，現場不用再連 CDN 抓（只複製用得到的那一組）
 const WASM_SRC = 'node_modules/@mediapipe/tasks-vision/wasm';
@@ -32,11 +32,23 @@ function devApi() {
   };
 }
 
+// 簡報（/slides/）是獨立的靜態頁，build 時原封不動複製進 dist；證物牆用到 docs/screenshots，一起帶上
+function copySlides() {
+  return {
+    name: 'focus-thief-slides',
+    apply: 'build',
+    closeBundle() {
+      cpSync('slides', 'dist/slides', { recursive: true, filter: (f) => !f.endsWith('noir.html') });
+      cpSync('docs/screenshots', 'dist/docs/screenshots', { recursive: true });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   // 只把 .env 載入 Node 端的 process.env，不會進前端
   Object.assign(process.env, loadEnv(mode, process.cwd(), ''));
   return {
-    plugins: [devApi(), mode === 'https' && basicSsl()].filter(Boolean),
+    plugins: [devApi(), copySlides(), mode === 'https' && basicSsl()].filter(Boolean),
     server: { host: mode === 'https' },
   };
 });

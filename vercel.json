@@ -1,4 +1,5 @@
 {
+  "redirects": [{ "source": "/slides", "destination": "/slides/", "permanent": true }],
   "functions": {
     "api/wanted-poster.js": { "maxDuration": 120 }
   }

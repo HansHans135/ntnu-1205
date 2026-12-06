@@ -46,7 +46,14 @@ async function serveStatic(pathname, res) {
     return res.end();
   }
   try {
-    if ((await stat(file)).isDirectory()) file = join(file, 'index.html');
+    if ((await stat(file)).isDirectory()) {
+      // 資料夾網址補上結尾斜線（例如 /slides → /slides/），頁面裡的相對路徑才會對
+      if (!pathname.endsWith('/')) {
+        res.writeHead(301, { Location: `${pathname}/` });
+        return res.end();
+      }
+      file = join(file, 'index.html');
+    }
   } catch {
     file = join(ROOT, 'index.html');
   }

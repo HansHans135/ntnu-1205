@@ -22,6 +22,8 @@ Haquaso 再吃一次黑客松作品。完整玩法與規格見 [企劃書.md](�
 5. **現場不怕出包**：沒網路、沒 API key、AI 回傳失敗都有離線備援（見下方 [AI 功能與離線備援](#ai-功能與離線備援)）；鏡頭出問題可以切示範模式。
 6. **工程品質**：120 多個單元測試、Playwright e2e、commit 前自動掃描密鑰、Docker 一鍵部署。
 
+**簡報**：網址後面加 `/slides/`（例如本機 `http://localhost:5173/slides/`、Docker `http://localhost:3000/slides/`、部署後 `https://<你的網域>/slides/`）。←／→ 換頁，`F` 全螢幕，`N` 講稿。
+
 **快速試玩**：`npm install && npm run dev`，選「示範模式」、1 分鐘，按住 `P` 假裝看手機，就能看到懷疑度上升、小偷躲藏、被抓的完整流程。
 
 ## 畫面
@@ -105,7 +107,7 @@ flowchart TB
 
 ```bash
 npm install          # 會自動把 git hook 指到 .githooks（commit 前掃描密鑰）
-npm run dev          # http://localhost:5173
+npm run dev          # http://localhost:5173（簡報在 /slides/）
 ```
 
 手機要用鏡頭、方向感測器必須走 HTTPS：
@@ -157,6 +159,7 @@ src/sensors/           鏡頭（MediaPipe 物件與手部偵測）、麥克風�
 src/services/          戰績、黑市、成就、寶物、生涯等級、戰報、通緝令圖庫、現實戰利品、GitHub 輪詢
 api/                   heist-report、wanted-poster、real-loot（OpenRouter）、github-commits、remote-relay
 scripts/               e2e、密鑰掃描、Docker 用的小伺服器
+slides/                黑客松簡報（GSAP，單一 HTML，build 時複製到 dist/slides/）
 vscode-extension/      VS Code 擴充套件（見下一節）
 ```
 
